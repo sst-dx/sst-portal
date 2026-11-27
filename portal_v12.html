@@ -2971,7 +2971,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 <span style={{position:'absolute',left:9,top:'50%',transform:'translateY(-50%)',fontSize:13,color:'var(--text-muted)'}}>🔍</span>
               </div>
               {/* 商品リスト */}
-              <div style={{maxHeight:280,overflowY:'auto',border:'1px solid var(--border)',borderRadius:8,background:'var(--surface)'}}>
+              <div style={{maxHeight:'max(280px, calc(100vh - 380px))',overflowY:'auto',border:'1px solid var(--border)',borderRadius:8,background:'var(--surface)'}}>
                 {Object.keys(groups).length===0?(
                   <div style={{padding:24,textAlign:'center',color:'var(--text-muted)',fontSize:12}}>該当商品なし</div>
                 ):Object.entries(groups).map(([cat,items])=>(
@@ -3048,7 +3048,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               {cart.length===0?(
                 <div style={{textAlign:'center',color:'var(--text-muted)',fontSize:12,padding:'10px 0'}}>上の物品リストから商品を追加</div>
               ):(
-                <div style={{display:'grid',gap:4,maxHeight:220,overflowY:'auto'}}>
+                <div style={{display:'grid',gap:4,maxHeight:'max(220px, 32vh)',overflowY:'auto'}}>
                   {cart.map((it,idx)=>{
                     const insertDivider=(at)=>{
                       const divCount=cart.filter(c=>c.type==='divider').length;
@@ -3114,8 +3114,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
             </div>
 
             {/* 備考・メモ欄 */}
-            <div style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:12}}>
-              <div style={{fontSize:11,fontWeight:800,color:C.navy,marginBottom:6}}>📝 備考・注意事項（見積書に印刷）</div>
+            <details open={!!quoteNote} style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:12}}>
+              <summary style={{fontSize:12,fontWeight:800,color:C.navy,cursor:'pointer',marginBottom:6}}>📝 備考・注意事項（見積書に印刷）</summary>
               <textarea
                 value={quoteNote}
                 onChange={e=>setQuoteNote(e.target.value)}
@@ -3123,11 +3123,11 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 rows={4}
                 style={{...inp,width:'100%',fontSize:11,padding:'6px 8px',resize:'vertical',lineHeight:1.6,fontFamily:'inherit'}}
               />
-            </div>
+            </details>
 
             {/* 値引き・端数調整 */}
-            <div style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:12}}>
-              <div style={{fontSize:11,fontWeight:800,color:'#c0392b',marginBottom:8}}>🏷️ 値引き・端数調整（任意）</div>
+            <details open={discountType!=='none'} style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:12}}>
+              <summary style={{fontSize:12,fontWeight:800,color:'#c0392b',cursor:'pointer',marginBottom:8}}>🏷️ 値引き・端数調整（任意）</summary>
               {/* 通常値引き */}
               <div style={{marginBottom:10}}>
                 <div style={{fontSize:10,fontWeight:700,color:'#555',marginBottom:5}}>▶ 通常値引き</div>
@@ -3189,7 +3189,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 )}
                 <div style={{fontSize:9,color:'var(--text-muted)',marginTop:3}}>税込合計を指定単位で切り捨て、税別値引きを自動計算します。</div>
               </div>
-            </div>
+            </details>
 
             {/* 合計・PDFボタン */}
             <div style={{background:'linear-gradient(135deg,#0f2a5c,#1e4db7)',borderRadius:10,padding:14,color:'#fff',flexShrink:0}}>
