@@ -6623,7 +6623,7 @@ function WorkOrderPage(){
 }
 
 // ===== パスワード設定（招待・再設定リンク用） =====
-const INITIAL_AUTH_TYPE=(function(){try{var m=(window.location.hash||'').match(/type=(invite|recovery)/);return m?m[1]:null;}catch(e){return null;}})();
+const INITIAL_AUTH_TYPE=(function(){try{var h=window.location.hash||'';var m=h.match(/type=(invite|recovery)/);if(!m)return null;var t=h.match(/access_token=([^&]+)/);var k=t?t[1].slice(-24):h;if(localStorage.getItem('sst_pw_done')===k)return null;return m[1];}catch(e){return null;}})();
 function SetPasswordPage({onDone}){
   const [pw,setPw]=useState('');
   const [pw2,setPw2]=useState('');
@@ -6638,6 +6638,7 @@ function SetPasswordPage({onDone}){
     const {error}=await supabase.auth.updateUser({password:pw});
     setBusy(false);
     if(error){ setErr(error.message); return; }
+    try{var h=window.location.hash||'';var t=h.match(/access_token=([^&]+)/);localStorage.setItem('sst_pw_done',t?t[1].slice(-24):h);}catch(e){}
     setOk(true);
   };
   const inp={width:'100%',padding:'10px 14px',border:'none',borderRadius:8,fontSize:14,outline:'none',boxSizing:'border-box',background:'#dcdcdc',color:'#333'};
@@ -6686,7 +6687,7 @@ function App(){
       setAuthLoading(false);
     });
     const {data:{subscription}} = supabase.auth.onAuthStateChange((ev,session)=>{
-      if(ev==='PASSWORD_RECOVERY') setNeedPw(true);
+      if(ev==='PASSWORD_RECOVERY'&&INITIAL_AUTH_TYPE) setNeedPw(true);
       setUser(session?.user||null);
     });
     return ()=>subscription.unsubscribe();
