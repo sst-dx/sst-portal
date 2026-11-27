@@ -2971,7 +2971,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 <span style={{position:'absolute',left:9,top:'50%',transform:'translateY(-50%)',fontSize:13,color:'var(--text-muted)'}}>🔍</span>
               </div>
               {/* 商品リスト */}
-              <div style={{maxHeight:'max(280px, calc(100vh - 380px))',overflowY:'auto',border:'1px solid var(--border)',borderRadius:8,background:'var(--surface)'}}>
+              <div style={{maxHeight:'max(240px, calc((100vh - 380px) * 0.67))',overflowY:'auto',border:'1px solid var(--border)',borderRadius:8,background:'var(--surface)'}}>
                 {Object.keys(groups).length===0?(
                   <div style={{padding:24,textAlign:'center',color:'var(--text-muted)',fontSize:12}}>該当商品なし</div>
                 ):Object.entries(groups).map(([cat,items])=>(
