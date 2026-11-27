@@ -6623,7 +6623,7 @@ function WorkOrderPage(){
 }
 
 // ===== パスワード設定（招待・再設定リンク用） =====
-const INITIAL_AUTH_TYPE=(function(){try{var h=window.location.hash||'';var m=h.match(/type=(invite|recovery)/);if(!m)return null;var ea=h.match(/expires_at=([0-9]+)/);if(ea&&Number(ea[1])*1000<Date.now())return null;var t=h.match(/access_token=([^&]+)/);var k=t?t[1].slice(-24):h;if(localStorage.getItem('sst_pw_done')===k)return null;return m[1];}catch(e){return null;}})();
+const INITIAL_AUTH_TYPE=(function(){try{var h=window.location.hash||'';var m=h.match(/type=(invite|recovery)/);if(!m)return null;var ea=h.match(/expires_at=([0-9]+)/);if(ea&&Number(ea[1])*1000<Date.now())return null;var t=h.match(/access_token=([^&]+)/);var k=t?t[1].slice(-24):h;window.__sstAuthKey=k;if(localStorage.getItem('sst_pw_done')===k)return null;return m[1];}catch(e){return null;}})();
 function SetPasswordPage({onDone}){
   const [pw,setPw]=useState('');
   const [pw2,setPw2]=useState('');
@@ -6638,7 +6638,7 @@ function SetPasswordPage({onDone}){
     const {error}=await supabase.auth.updateUser({password:pw});
     setBusy(false);
     if(error){ setErr(error.message); return; }
-    try{var h=window.location.hash||'';var t=h.match(/access_token=([^&]+)/);localStorage.setItem('sst_pw_done',t?t[1].slice(-24):h);}catch(e){}
+    try{var h=window.location.hash||'';var t=h.match(/access_token=([^&]+)/);localStorage.setItem('sst_pw_done',window.__sstAuthKey||'');}catch(e){}
     setOk(true);
   };
   const inp={width:'100%',padding:'10px 14px',border:'none',borderRadius:8,fontSize:14,outline:'none',boxSizing:'border-box',background:'#dcdcdc',color:'#333'};
@@ -6665,7 +6665,7 @@ function SetPasswordPage({onDone}){
                 <button type="submit" disabled={busy} style={{padding:'12px 48px',background:'#2a4a7f',color:'#fff',border:'none',borderRadius:24,fontSize:16,fontWeight:700,cursor:busy?'default':'pointer',opacity:busy?0.7:1}}>{busy?'設定中…':'パスワードを設定'}</button>
               </div>
             </form>
-            <div style={{textAlign:'center',marginTop:14}}><button type="button" onClick={()=>{try{var h=window.location.hash||'';var t=h.match(/access_token=([^&]+)/);localStorage.setItem('sst_pw_done',t?t[1].slice(-24):h);}catch(e){} onDone();}} style={{background:'none',border:'none',color:'#52637a',fontSize:13,textDecoration:'underline',cursor:'pointer'}}>あとで設定する</button></div>
+            <div style={{textAlign:'center',marginTop:14}}><button type="button" onClick={()=>{try{var h=window.location.hash||'';var t=h.match(/access_token=([^&]+)/);localStorage.setItem('sst_pw_done',window.__sstAuthKey||'');}catch(e){} onDone();}} style={{background:'none',border:'none',color:'#52637a',fontSize:13,textDecoration:'underline',cursor:'pointer'}}>あとで設定する</button></div>
           </div>
         )}
       </div>
