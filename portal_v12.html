@@ -2631,16 +2631,18 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
     else{setCart(prev=>[...prev,ci]);}
     setCustomName('');setCustomSpec('');setCustomPrice('');setShowCustomForm(false);
   }
-  function updateQty(id,v,isCustom){
+  function updateQty(id,v,isCustom,idx){
     const qty=Math.max(1,parseInt(v)||1);
+    if(typeof idx==='number'){setCart(prev=>prev.map((c,j)=>j===idx?{...c,qty}:c));return;}
     if(isCustom){
       setCart(prev=>prev.map(c=>c.id===id?{...c,qty}:c));
     } else {
       setCart(prev=>prev.map(c=>c.name===id&&!c.custom?{...c,qty}:c));
     }
   }
-  function removeFromCart(id,isCustom){
+  function removeFromCart(id,isCustom,idx){
     setInsertAt(null);
+    if(typeof idx==='number'){setCart(prev=>prev.filter((_,j)=>j!==idx));return;}
     if(isCustom){ setCart(prev=>prev.filter(c=>c.id!==id)); }
     else { setCart(prev=>prev.filter(c=>!(c.name===id&&!c.custom))); }
   }
@@ -3050,15 +3052,15 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                       <div style={{display:'flex',alignItems:'center',gap:5,marginBottom:3}}>
                         {it.custom&&<span style={{fontSize:8,background:'#6366f1',color:'#fff',borderRadius:3,padding:'1px 4px',fontWeight:700}}>カスタム</span>}
                         <span style={{fontSize:11,fontWeight:700,color:C.text,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.name}</span>
-                        <button onClick={()=>removeFromCart(it.custom?it.id:it.name,it.custom)} style={{background:'none',border:'none',color:'var(--text-muted)',cursor:'pointer',fontSize:12}}>×</button>
+                        <button onClick={()=>removeFromCart(it.custom?it.id:it.name,it.custom,idx)} style={{background:'none',border:'none',color:'var(--text-muted)',cursor:'pointer',fontSize:12}}>×</button>
                       </div>
                       <div style={{display:'flex',alignItems:'center',gap:4}}>
-                        <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty-1,it.custom)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>－</button>
+                        <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty-1,it.custom,idx)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>－</button>
                         <input type="number" min="1" value={it.qty}
-                          onChange={e=>updateQty(it.custom?it.id:it.name,parseInt(e.target.value)||1,it.custom)}
+                          onChange={e=>updateQty(it.custom?it.id:it.name,parseInt(e.target.value)||1,it.custom,idx)}
                           onFocus={e=>e.target.select()}
                           style={{width:48,fontSize:14,fontWeight:800,textAlign:'center',border:'1.5px solid '+C.blue,borderRadius:5,padding:'2px 4px',background:'#fff',color:C.navy}}/>
-                        <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty+1,it.custom)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>＋</button>
+                        <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty+1,it.custom,idx)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>＋</button>
                         <span style={{fontSize:10,color:'var(--text-muted)'}}>点</span>
                         <span style={{marginLeft:'auto',fontSize:11,fontWeight:700,color:C.navy}}>¥{itemTotal(it,days,setupMode).toLocaleString()}</span>
                       </div>
