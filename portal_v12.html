@@ -934,7 +934,27 @@ function HankoSeal(){
   return <img src={HANKO_IMG} alt="社印" style={{width:78,height:78,objectFit:'contain',flexShrink:0}}/>;
 }
 
+// ===== 担当者名・変更ログ共通ヘルパー =====
+function lastNameOf(n){ n=String(n||'').trim(); if(!n) return ''; return n.split(/[\s\u3000]/)[0]||n; }
+function currentStaffLastName(){ try{ var u=window.__sstUser; return lastNameOf((u&&u.user_metadata&&u.user_metadata.display_name)||(u&&u.email)||''); }catch(e){ return ''; } }
+async function writeDocLog({docId,newDocId,action,label,changes}){
+  try{
+    if(!changes||!changes.length) return;
+    const {data:{user:u}}=await supabase.auth.getUser();
+    await supabase.from('document_logs').insert({doc_id:docId||null,new_doc_id:newDocId||null,user_id:u?.id||null,user_name:(u?.user_metadata?.display_name)||u?.email||'不明',action:action,doc_label:label||'',changes:changes});
+  }catch(e){ console.warn('log failed',e); }
+}
+function diffDocItems(oldItems,newItems){
+  const agg=(arr)=>{const m={};(Array.isArray(arr)?arr:[]).forEach(it=>{ if(!it||it.type==='divider') return; const k=it.name||''; if(!k) return; m[k]=(m[k]||0)+(Number(it.qty)||1); });return m;};
+  const a=agg(oldItems), b=agg(newItems), out=[];
+  Object.keys(b).forEach(k=>{ if(!(k in a)) out.push('商品追加：'+k+' ×'+b[k]); else if(a[k]!==b[k]) out.push('数量変更：'+k+' '+a[k]+'→'+b[k]); });
+  Object.keys(a).forEach(k=>{ if(!(k in b)) out.push('商品削除：'+k+' ×'+a[k]); });
+  return out;
+}
+function diffFields(pairs){ const out=[]; pairs.forEach(([label,o,n])=>{ const a=(o==null?'':String(o)); const b=(n==null?'':String(n)); if(a!==b) out.push(label+'：'+(a||'（空）')+'→'+(b||'（空）')); }); return out; }
+
 function BillHead({ title, dateLabel, subjectLabel, quoteDate, subject, addressee, staffLastName }){
+  const staffName = staffLastName || currentStaffLastName();
   const fmtD=(d)=>{ if(!d) return ''; const[y,m,dd]=d.split('-'); return `${y}/${m}/${dd}`; };
   const displayTitle = title || '御見積書';
   const displayDateLabel = dateLabel || '見積作成日';
@@ -963,7 +983,7 @@ function BillHead({ title, dateLabel, subjectLabel, quoteDate, subject, addresse
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8}}>
           <img src={LOGO_IMG} alt="砂辺松福テント株式会社" style={{height:44,objectFit:'contain'}}/>
           <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',gap:4}}>
-            {staffLastName&&<div style={{fontSize:13,color:'#555',fontWeight:700}}>担当：{staffLastName}</div>}
+            {staffName&&<div style={{fontSize:13,color:'#555',fontWeight:700}}>担当：{staffName}</div>}
             <HankoSeal/>
           </div>
         </div>
@@ -1768,6 +1788,7 @@ function NavBar({page,setPage,user,onLogout}){
     {key:'workorder',label:'製作指示書',icon:'📋'},
     {key:'projects',label:'案件管理',icon:'🗂️'},
     {key:'customers',label:'顧客管理',icon:'👥'},
+    {key:'history',label:'発行履歴',icon:'🧾'},
   ];
   const [menuOpen,setMenuOpen]=React.useState(false);
   const [tentOpen,setTentOpen]=React.useState(false);
@@ -2791,6 +2812,10 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 const { data: urlData } = supabase.storage.from('documents').getPublicUrl(fileName);
                 await supabase.from('documents').update({ pdf_url: urlData?.publicUrl }).eq('id', inserted.id);
               }
+            }
+            if(editDocData){
+              const ch=[...diffFields([['顧客名',editDocData.customer_name,customerName],['案件名',editDocData.project_name,projectName],['日数',editDocData.days,days],['備考',editDocData.note,quoteNote],['合計金額（税込）',editDocData.total_amount,total]]), ...diffDocItems(editDocData.items,cart)];
+              await writeDocLog({docId:editDocData.id,newDocId:inserted?.id,action:'再発行',label:((customerName||'')+' '+(projectName||'')).trim(),changes:ch});
             }
             return true;
           }}
@@ -5523,6 +5548,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
     }
     setSaving(false);
     if(error){ alert('保存エラー: '+error.message); return; }
+    writeDocLog({docId:doc.id,action:'内容編集',label:((editCustomer||'')+' '+(editProject||'')).trim(),changes:diffFields([['顧客名',doc.customer_name,editCustomer],['案件名',doc.project_name,editProject],['備考',doc.note,editNote]])});
     setSaved(true);
     onSaved({...doc, customer_name:editCustomer, project_name:editProject, note:editNote});
     setTimeout(()=>setSaved(false), 2000);
@@ -5558,7 +5584,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
           customerHonorific: doc.customer_honorific||'御中',
           projectName: doc.project_name||'',
           dateStr: doc.date_str||'',
-          staffLastName: doc.created_by_name||'',
+          staffLastName: lastNameOf(doc.created_by_name),
           cartSub: doc.total_amount ? Math.round(doc.total_amount/1.1) : 0,
           tax: doc.total_amount ? doc.total_amount - Math.round(doc.total_amount/1.1) : 0,
           total: doc.total_amount||0,
@@ -5681,8 +5707,50 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
   , document.body);
 }
 
+// ===== 変更ログ モーダル =====
+function DocLogModal({onClose}){
+  const [logs,setLogs]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [q,setQ]=useState('');
+  useEffect(()=>{ (async()=>{
+    const {data}=await supabase.from('document_logs').select('*').order('created_at',{ascending:false}).limit(300);
+    setLogs(data||[]); setLoading(false);
+  })(); },[]);
+  const fmt=(iso)=>{ const d=new Date(iso); return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  const ql=q.trim().toLowerCase();
+  const shown=logs.filter(l=>!ql||[l.user_name,l.doc_label,l.action,...(Array.isArray(l.changes)?l.changes:[])].join(' ').toLowerCase().includes(ql));
+  return ReactDOM.createPortal(
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:3000,display:'flex',alignItems:'center',justifyContent:'center',padding:20}} onClick={onClose}>
+      <div style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:760,maxHeight:'88vh',display:'flex',flexDirection:'column',overflow:'hidden'}} onClick={e=>e.stopPropagation()}>
+        <div style={{padding:'16px 20px',borderBottom:'1px solid #e5e7eb',display:'flex',alignItems:'center',gap:10}}>
+          <div style={{fontSize:16,fontWeight:900,color:C.navy}}>📝 変更ログ</div>
+          <input value={q} onChange={e=>setQ(e.target.value)} placeholder="担当者・顧客名・内容で検索" style={{marginLeft:'auto',width:240,border:'1px solid #d1d5db',borderRadius:6,padding:'6px 10px',fontSize:12,outline:'none'}}/>
+          <button onClick={onClose} style={{border:'none',background:'transparent',fontSize:20,cursor:'pointer',color:'#6b7280'}}>×</button>
+        </div>
+        <div style={{overflowY:'auto',padding:'12px 20px 20px'}}>
+          {loading?<div style={{padding:30,textAlign:'center',color:'#6b7280'}}>読み込み中…</div>
+          :shown.length===0?<div style={{padding:30,textAlign:'center',color:'#6b7280',fontSize:13}}>変更ログはまだありません（内容を変更して保存・再発行すると記録されます）</div>
+          :shown.map(l=>(
+            <div key={l.id} style={{borderBottom:'1px solid #f0f0f0',padding:'10px 0'}}>
+              <div style={{display:'flex',gap:8,alignItems:'baseline',flexWrap:'wrap'}}>
+                <span style={{fontSize:12,color:'#6b7280'}}>{fmt(l.created_at)}</span>
+                <span style={{fontSize:13,fontWeight:800,color:C.navy}}>{l.user_name||'不明'}</span>
+                <span style={{fontSize:11,fontWeight:700,background:'#e8eef8',color:'#1e4db7',borderRadius:4,padding:'1px 7px'}}>{l.action}</span>
+                <span style={{fontSize:12,color:'#374151'}}>{l.doc_label||''}</span>
+              </div>
+              <ul style={{margin:'6px 0 0 18px',padding:0,fontSize:12,color:'#374151',lineHeight:1.7}}>
+                {(Array.isArray(l.changes)?l.changes:[]).map((c,i)=><li key={i}>{c}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>, document.body);
+}
+
 // ===== 発行履歴画面 =====
 function HistoryPage({onEditDoc}){
+  const [showLogs,setShowLogs]=useState(false);
   const [docs,setDocs]=useState([]);
   const [loading,setLoading]=useState(true);
   const [filter,setFilter]=useState('all');
@@ -5736,6 +5804,7 @@ function HistoryPage({onEditDoc}){
 
   return(
     <div style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
+      {showLogs&&<DocLogModal onClose={()=>setShowLogs(false)}/>}
       {selectedDoc&&<DocDetailModal doc={selectedDoc} onClose={()=>setSelectedDoc(null)} onSaved={(u)=>{handleSaved(u);setSelectedDoc(u);}} onEdit={onEditDoc}/>}
 
       <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 発行履歴</div>
@@ -5756,7 +5825,8 @@ function HistoryPage({onEditDoc}){
             color:filter===val?'#fff':'var(--text-sub)',
           }}>{label}</button>
         ))}
-        <span style={{marginLeft:'auto',fontSize:12,color:C.textSub,alignSelf:'center'}}>{filtered.length}件</span>
+        <button onClick={()=>setShowLogs(true)} style={{marginLeft:'auto',padding:'6px 16px',borderRadius:20,border:'1.5px solid '+C.navy,background:'#fff',color:C.navy,fontSize:12,fontWeight:700,cursor:'pointer'}}>📝 変更ログ</button>
+        <span style={{fontSize:12,color:C.textSub,alignSelf:'center'}}>{filtered.length}件</span>
       </div>
 
       {loading?(
@@ -6710,6 +6780,7 @@ function App(){
     </div>
   );
 
+  window.__sstUser=user;
   if(!user) return <LoginPage onLogin={(u)=>{setNeedPw(false);setUser(u);}}/>;
   if(needPw) return <SetPasswordPage onDone={()=>{setNeedPw(false);try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}}}/>;
 
