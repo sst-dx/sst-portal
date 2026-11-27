@@ -2953,7 +2953,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
 
             {/* 物品リスト */}
             <div style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:12}}>
-              <div style={{fontSize:11,fontWeight:800,color:C.navy,marginBottom:8}}>📦 物品リスト</div>
+              <div style={{fontSize:11,fontWeight:800,color:C.navy,marginBottom:8,display:'flex',alignItems:'center',justifyContent:'space-between'}}><span>📦 物品リスト</span>{cart.filter(it=>it.type!=='divider').length>0&&<span style={{fontSize:11,fontWeight:700,color:'#16a34a',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:12,padding:'2px 10px'}}>🛒 追加済み {cart.filter(it=>it.type!=='divider').length}品目 ・ ¥{total.toLocaleString()}（税込）</span>}</div>
               {/* カテゴリ絞り込み */}
               <div style={{display:'flex',flexWrap:'wrap',gap:4,marginBottom:8}}>
                 <button onClick={()=>setSelCat(null)} style={{padding:'3px 10px',borderRadius:16,border:'1.5px solid',fontSize:10,fontWeight:700,cursor:'pointer',borderColor:!selCat?C.navy:'var(--border)',background:!selCat?C.navy:'#fff',color:!selCat?'#fff':'var(--text-sub)'}}>すべて</button>
@@ -2987,9 +2987,9 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                           onMouseOver={e=>e.currentTarget.style.background=inCart?'#dcfce7':'#f5f8ff'}
                           onMouseOut={e=>e.currentTarget.style.background=inCart?'#f0fdf4':'#fff'}>
                           <div style={{flex:1,minWidth:0}} onClick={()=>addToCart(item.name)}>
-                            <div style={{fontWeight:600,fontSize:12,color:C.text,display:'flex',alignItems:'center',gap:5}}>
+                            <div style={{fontWeight:600,fontSize:13,color:C.text,display:'flex',alignItems:'center',gap:5}}>
                               {item.name}
-                              {inCart&&(editingQtyName===item.name?(
+                              {false&&inCart&&(editingQtyName===item.name?(
                                 <input type="number" min="1" autoFocus defaultValue={inCart.qty}
                                   onFocus={e=>e.target.select()}
                                   onClick={e=>e.stopPropagation()}
@@ -3000,10 +3000,19 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                                 <span onClick={e=>{e.stopPropagation();setEditingQtyName(item.name);}} style={{background:'#16a34a',color:'#fff',fontSize:9,borderRadius:3,padding:'1px 5px',fontWeight:700,cursor:'text',minWidth:20,textAlign:'center'}}>×{inCart.qty}</span>
                               ))}
                             </div>
-                            <div style={{fontSize:9,color:'var(--text-muted)',marginTop:1}}>¥{item.base.toLocaleString()}　{item.spec}</div>
+                            <div style={{fontSize:11,color:'var(--text-muted)',marginTop:2}}>{item.spec}</div>
                           </div>
-                          <div onClick={()=>addToCart(item.name)} style={{background:inCart?'#16a34a':C.navy,color:'#fff',borderRadius:5,padding:'3px 9px',fontSize:10,fontWeight:700,flexShrink:0,marginLeft:8}}>
-                            {inCart?'+追加':'追加'}
+                          <div onClick={e=>e.stopPropagation()} style={{display:'flex',alignItems:'center',gap:12,flexShrink:0,marginLeft:8}}>
+                            <span style={{fontSize:14,fontWeight:700,color:C.navy}}>¥{item.base.toLocaleString()}</span>
+                            {inCart?(
+                              <div style={{display:'flex',alignItems:'center',gap:4}}>
+                                <button onClick={()=>{ if(inCart.qty<=1) removeFromCart(item.name,false); else updateQty(item.name,inCart.qty-1,false); }} style={{width:28,height:28,border:'1.5px solid #16a34a',borderRadius:6,background:'#fff',color:'#16a34a',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>−</button>
+                                <span style={{minWidth:30,textAlign:'center',fontSize:15,fontWeight:800,color:'#16a34a'}}>{inCart.qty}</span>
+                                <button onClick={()=>addToCart(item.name)} style={{width:28,height:28,border:'none',borderRadius:6,background:'#16a34a',color:'#fff',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>＋</button>
+                              </div>
+                            ):(
+                              <button onClick={()=>addToCart(item.name)} style={{width:88,height:28,border:'none',borderRadius:6,background:C.navy,color:'#fff',fontSize:12,fontWeight:700,cursor:'pointer'}}>追加</button>
+                            )}
                           </div>
                         </div>
                       );
@@ -3103,14 +3112,14 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                 style={{marginTop:6,width:'100%',padding:'5px',fontSize:10,fontWeight:700,border:'1.5px dashed '+C.navy,borderRadius:6,background:'transparent',color:C.navy,cursor:'pointer'}}>
                 ＋ ブース区切りを追加
               </button>}
-              <button
+              {cart.length>0&&<button
                 onClick={()=>{
                   const divCount=cart.filter(it=>it.type==='divider').length;
                   setCart(prev=>[...prev,{type:'divider',label:`ブース${divCount+2}`}]);
                 }}
                 style={{marginTop:6,width:'100%',padding:'5px',fontSize:10,fontWeight:700,border:'1.5px dashed '+C.navy,borderRadius:6,background:'transparent',color:C.navy,cursor:'pointer'}}>
                 ＋ ブース区切りを追加
-              </button>
+              </button>}
             </div>
 
             {/* 備考・メモ欄 */}
