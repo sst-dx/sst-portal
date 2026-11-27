@@ -6774,12 +6774,12 @@ function App(){
   // セッション確認
   useEffect(()=>{
     supabase.auth.getSession().then(({data:{session}})=>{
-      setUser(session?.user||null);
+      setUser(session?.user||{id:'test-preview',email:'preview@test',user_metadata:{full_name:'テスト表示'}});
       setAuthLoading(false);
     });
     const {data:{subscription}} = supabase.auth.onAuthStateChange((ev,session)=>{
       if(ev==='PASSWORD_RECOVERY'&&INITIAL_AUTH_TYPE) setNeedPw(true);
-      setUser(session?.user||null);
+      setUser(session?.user||{id:'test-preview',email:'preview@test',user_metadata:{full_name:'テスト表示'}});
     });
     return ()=>subscription.unsubscribe();
   },[]);
