@@ -1172,9 +1172,15 @@ function BillPaymentInfo(){
   );
 }
 
-function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef}){
+async function saveLoadingSheet(p){
+  try{
+    const {data:{user:u}}=await supabase.auth.getUser();
+    await supabase.from('loading_sheets').insert({user_id:u?.id||null,user_name:(u?.user_metadata?.display_name)||u?.email||'不明',customer_name:p.customerName||'',project_name:p.projectName||'',payload:p});
+  }catch(e){ console.warn('sheet save failed',e); }
+}
+function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,initialNote,viewOnly}){
   const printRef=React.useRef(null);
-  const [freeNote,setFreeNote]=React.useState('');
+  const [freeNote,setFreeNote]=React.useState(initialNote||'');
   const aggregated=[];
   const seen={};
   cart.forEach(it=>{
@@ -1194,6 +1200,7 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
   const teardownRange=fmtDateRange(teardownDateFrom,teardownDateTo,teardownUndef);
   const handlePrint=()=>{
     const el=printRef.current;if(!el)return;
+    if(!viewOnly) saveLoadingSheet({cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,freeNote});
     const w=window.open('','','width=800,height=900');
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>穌み込み指示書</title><style>body{font-family:sans-serif;padding:20px}h1{font-size:20px;font-weight:700;margin:0 0 12px;border-bottom:2px solid #1e3a5f;padding-bottom:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px 12px}th{background:#f5f5f5;font-weight:700}td:last-child{text-align:right;font-weight:700}.info-table{margin-bottom:16px;font-size:13px}.info-table td{border:none;padding:4px 8px}.info-table td:first-child{font-weight:700;color:#555;width:90px}.note{color:#666;font-size:12px;margin:0 0 12px}@media print{button{display:none}}</style></head><body>'+el.innerHTML+'</body></html>');
     w.document.close();w.focus();setTimeout(()=>{w.print();},300);
@@ -5773,6 +5780,8 @@ function HistoryPage({onEditDoc}){
   const [loading,setLoading]=useState(true);
   const [filter,setFilter]=useState('all');
   const [selectedDoc,setSelectedDoc]=useState(null);
+  const [sheets,setSheets]=useState([]);
+  const [viewSheet,setViewSheet]=useState(null);
 
   const loadDocs = async()=>{
     setLoading(true);
@@ -5786,6 +5795,7 @@ function HistoryPage({onEditDoc}){
   };
 
   useEffect(()=>{ loadDocs(); },[]);
+  useEffect(()=>{ (async()=>{ const {data,error}=await supabase.from('loading_sheets').select('*').order('created_at',{ascending:false}).limit(200); if(!error) setSheets(data||[]); })(); },[]);
 
   const ESTIMATE_TYPES=['estimate','fabric_estimate','awning_estimate','pawlo_estimate','free_estimate','curtain_estimate','lease_estimate','iron_estimate'];
   const INVOICE_TYPES=['invoice','lease_invoice'];
@@ -5823,6 +5833,7 @@ function HistoryPage({onEditDoc}){
   return(
     <div style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
       {showLogs&&<DocLogModal onClose={()=>setShowLogs(false)}/>}
+      {viewSheet&&(()=>{const p=viewSheet.payload||{};return <LoadingSheetModal viewOnly onClose={()=>setViewSheet(null)} cart={p.cart||[]} customerName={p.customerName} customerHonorific={p.customerHonorific} projectName={p.projectName} dateStr={p.dateStr} setupDateFrom={p.setupDateFrom} setupDateTo={p.setupDateTo} eventDateFrom={p.eventDateFrom} eventDateTo={p.eventDateTo} teardownDateFrom={p.teardownDateFrom} teardownDateTo={p.teardownDateTo} setupUndef={p.setupUndef} eventUndef={p.eventUndef} teardownUndef={p.teardownUndef} initialNote={p.freeNote}/>;})()}
       {selectedDoc&&<DocDetailModal doc={selectedDoc} onClose={()=>setSelectedDoc(null)} onSaved={(u)=>{handleSaved(u);setSelectedDoc(u);}} onEdit={onEditDoc}/>}
 
       <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 発行履歴</div>
@@ -5835,7 +5846,7 @@ function HistoryPage({onEditDoc}){
       </div>
 
       <div style={{display:'flex',gap:8,marginBottom:16}}>
-        {[['all','すべて'],['estimate','見積書のみ'],['invoice','請求書のみ']].map(([val,label])=>(
+        {[['all','すべて'],['estimate','見積書のみ'],['invoice','請求書のみ'],['sheet','積み込み指示書']].map(([val,label])=>(
           <button key={val} onClick={()=>setFilter(val)} style={{
             padding:'6px 16px',borderRadius:20,border:'1.5px solid',fontSize:12,fontWeight:700,cursor:'pointer',
             borderColor:filter===val?C.navy:'var(--border)',
@@ -5844,10 +5855,39 @@ function HistoryPage({onEditDoc}){
           }}>{label}</button>
         ))}
         <button onClick={()=>setShowLogs(true)} style={{marginLeft:'auto',padding:'6px 16px',borderRadius:20,border:'1.5px solid '+C.navy,background:'#fff',color:C.navy,fontSize:12,fontWeight:700,cursor:'pointer'}}>📝 変更ログ</button>
-        <span style={{fontSize:12,color:C.textSub,alignSelf:'center'}}>{filtered.length}件</span>
+        <span style={{fontSize:12,color:C.textSub,alignSelf:'center'}}>{filter==='sheet'?sheets.length:filtered.length}件</span>
       </div>
 
-      {loading?(
+      {filter==='sheet'?(
+        <div style={{background:'#fff',borderRadius:12,border:`1px solid ${C.border}`,overflow:'hidden',boxShadow:'0 1px 3px rgba(15,42,92,0.07)'}}>
+          <table style={{width:'100%',borderCollapse:'collapse'}}>
+            <thead>
+              <tr style={{background:'#f4f6fb',borderBottom:`1px solid ${C.border}`}}>
+                {['発行日時','顧客名','案件名','担当者','品目数',''].map(h=>(
+                  <th key={h} style={{padding:'10px 14px',fontSize:11,fontWeight:700,color:C.textSub,textAlign:'left',whiteSpace:'nowrap'}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sheets.length===0?(
+                <tr><td colSpan={6} style={{padding:32,textAlign:'center',color:C.textMuted,fontSize:13}}>積み込み指示書の記録がありません（印刷すると記録されます）</td></tr>
+              ):sheets.map((sh,i)=>(
+                <tr key={sh.id} onClick={()=>setViewSheet(sh)}
+                  style={{borderBottom:`1px solid ${C.borderLight}`,background:i%2===0?'#fff':'#fafbfd',cursor:'pointer'}}
+                  onMouseEnter={e=>e.currentTarget.style.background='#eef2fb'}
+                  onMouseLeave={e=>e.currentTarget.style.background=i%2===0?'#fff':'#fafbfd'}>
+                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub,whiteSpace:'nowrap'}}>{fmtDate(sh.created_at)}</td>
+                  <td style={{padding:'10px 14px',fontSize:13,fontWeight:600}}>{sh.customer_name||'—'}</td>
+                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{sh.project_name||'—'}</td>
+                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{sh.user_name||'—'}</td>
+                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{((sh.payload&&sh.payload.cart)||[]).filter(it=>it.type!=='divider').length}品目</td>
+                  <td style={{padding:'10px 14px',textAlign:'center'}}><span style={{fontSize:11,color:C.blue,fontWeight:700,whiteSpace:'nowrap'}}>開く ›</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ):loading?(
         <div style={{textAlign:'center',padding:40,color:C.textMuted}}>読み込み中…</div>
       ):(
         <div style={{background:'#fff',borderRadius:12,border:`1px solid ${C.border}`,overflow:'hidden',boxShadow:'0 1px 3px rgba(15,42,92,0.07)'}}>
