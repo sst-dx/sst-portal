@@ -1175,6 +1175,10 @@ function BillPaymentInfo(){
 async function saveLoadingSheet(p){
   try{
     const {data:{user:u}}=await supabase.auth.getUser();
+    const keyOf=(x)=>JSON.stringify({...x,freeNote:''});
+    const prev=await supabase.from('loading_sheets').select('id,payload').eq('user_id',u?.id||'').eq('customer_name',p.customerName||'').order('created_at',{ascending:false}).limit(20);
+    const dup=(prev.data||[]).find(row=>keyOf(row.payload||{})===keyOf(p));
+    if(dup) return dup.id;
     const r=await supabase.from('loading_sheets').insert({user_id:u?.id||null,user_name:(u?.user_metadata?.display_name)||u?.email||'不明',customer_name:p.customerName||'',project_name:p.projectName||'',payload:p}).select('id').single();
     return r.data?.id||null;
   }catch(e){ console.warn('sheet save failed',e); return null; }
