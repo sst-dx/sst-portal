@@ -3981,6 +3981,7 @@ function FabricPage(){
             date_str: new Date().toISOString().slice(0,10),
             items: cart.map(r=>({name:r.label||r.itemName||'生地', qty:r.fabricQty||1, cat:'fabric'})),
             note: fabBillNote||'',
+            snapshot: (()=>{try{return JSON.parse(JSON.stringify({results:cart,extraItems,adjust:fabAdj,customer:fabCustomer,subject:fabSubject,honorific:fabHonorific,billNote:fabBillNote}));}catch(e){return null;}})(),
           }).select('id').single();
           if(error){ alert('保存エラー: '+error.message); return false; }
           if(pdfBlob && inserted?.id){
@@ -5614,6 +5615,11 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
 
   return ReactDOM.createPortal(
     <>
+    {showPdfView && doc.doc_type==='fabric_estimate' && doc.snapshot && (
+      <PrintModal onClose={()=>setShowPdfView(false)} docType="estimate">
+        <FabricPrintContent results={doc.snapshot.results||[]} extraItems={doc.snapshot.extraItems||[]} adjust={doc.snapshot.adjust} customer={doc.snapshot.customer} subject={doc.snapshot.subject} honorific={doc.snapshot.honorific} billNote={doc.snapshot.billNote}/>
+      </PrintModal>
+    )}
     {showPdfView && isLease && (
       <PrintModal onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
         <LeasePrintContent data={{
@@ -5721,6 +5727,12 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
           {isLease&&(
             <button onClick={()=>setShowPdfView(true)}
               style={{padding:'8px 20px',border:'1.5px solid #880e4f',borderRadius:7,background:'#fce4ec',color:'#880e4f',fontSize:13,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',gap:5}}>
+              🖨️ PDFを見る
+            </button>
+          )}
+          {doc.doc_type==='fabric_estimate'&&doc.snapshot&&(
+            <button onClick={()=>setShowPdfView(true)}
+              style={{padding:'8px 20px',border:'1.5px solid #1b5e20',borderRadius:7,background:'#e8f5e9',color:'#1b5e20',fontSize:13,fontWeight:700,cursor:'pointer'}}>
               🖨️ PDFを見る
             </button>
           )}
