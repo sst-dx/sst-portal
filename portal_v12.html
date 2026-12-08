@@ -2585,7 +2585,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const [selCat,setSelCat]=useState(null);
   const [search,setSearch]=useState('');
 
-  const [days,setDays]=useState(()=>editDocData?.days||1);
+  const [daysManual,setDays]=useState(()=>editDocData?.days||1);
   const [setupMode,setSetupMode]=useState(()=>editDocData?.setup_mode||'none');
   const [quoteNote,setQuoteNote]=useState(()=>editDocData?.note||'');
   const [discountType,setDiscountType]=useState('none'); // 'none'=なし / 'amount'=金額値引き / 'percent'=割合値引き
@@ -2617,6 +2617,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const [setupUndef,setSetupUndef]=useState(()=>editDocData?.setup_undef||false);
   const [eventUndef,setEventUndef]=useState(()=>editDocData?.event_undef||false);
   const [teardownUndef,setTeardownUndef]=useState(()=>editDocData?.teardown_undef||false);
+  // 利用日数：開催日が入っていればそこから自動算出（プレビュー表示と金額計算で同じ値を使う）
+  const days=(!eventUndef&&eventDateFrom&&eventDateTo)?Math.round((new Date(eventDateTo)-new Date(eventDateFrom))/86400000)+1:((!eventUndef&&eventDateFrom)?1:daysManual);
   const [showPdf,setShowPdf]=useState(false);
   const [setupDisplayMode,setSetupDisplayMode]=useState('combined'); // 'combined'|'perItem'|'total'
   const [showLoadingSheet,setShowLoadingSheet]=useState(false);
