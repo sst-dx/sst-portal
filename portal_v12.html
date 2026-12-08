@@ -1533,7 +1533,7 @@ function LeasePrintContent({ data }){
   const {customerName,customerHonorific,projectName,dateStr,staffLastName,items,days,setupMode,docType,
     cartSub,tax,total,quoteDate,note,discountAmt,regularDiscountAmt,roundingDiscountAmt,
     setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,
-    setupUndef,eventUndef,teardownUndef,setupDisplayMode}=data;
+    setupUndef,eventUndef,teardownUndef,setupDisplayMode,extDisplayMode}=data;
   const fmtDateRange=(from,to)=>{
     if(!from) return null;
     const f=d=>d.replace(/-/g,'/');
@@ -1555,6 +1555,7 @@ function LeasePrintContent({ data }){
   const dispMode = setupMode === 'none' ? 'combined' : (setupDisplayMode || 'combined');
   const setupLabel = {both:'設営・撤去費',setup:'設営費',teardown:'撤去費'}[setupMode]||'設営撤去費';
 
+  const extSep = extDisplayMode==='separate' && displayDays>1;
   const lines = items.flatMap(item=>{
     // ブース区切り
     if(item.type==='divider') return [{rowType:'header', item:item.label||'ブース'}];
@@ -1563,10 +1564,10 @@ function LeasePrintContent({ data }){
     if(!p) return [];
     const base=p.base*item.qty;
     const setup=item.custom ? 0 : calcItemSetup(p,item.qty,setupMode);
-    const ext=calcExt(p,displayDays)*item.qty;
+    const ext=extSep ? 0 : calcExt(p,displayDays)*item.qty;
 
     let detail=item.custom ? (item.spec||'') : p.spec;
-    if(displayDays>1) detail+=` ／ 延長${displayDays-1}日`;
+    if(displayDays>1 && !extSep) detail+=` ／ 延長${displayDays-1}日`;
 
     if(dispMode==='perItem' && setup > 0){
       // 物品ごと行分割：物品行（setup抜き）＋設営撤去費行
@@ -1589,6 +1590,26 @@ function LeasePrintContent({ data }){
       return [{item:item.name, detail, qty:`${item.qty}`, unit:`${p.base.toLocaleString()}円`, amount:`${tot.toLocaleString()}円`}];
     }
   }).filter(Boolean);
+
+  // 延長料を別行にまとめる（段階：2〜7日目／8〜28日目／29日目〜）
+  if(extSep){
+    const rateSum=(k)=>items.reduce((a,it)=>{
+      if(it.type==='divider') return a;
+      const p = it.custom ? it : PRICE_TABLE[it.name];
+      if(!p) return a;
+      return a + ((p[k]||0)*it.qty);
+    },0);
+    const d = displayDays;
+    const tiers=[
+      {k:'ext1w', n:Math.min(d-1,6), label:`2〜${Math.min(d,7)}日目`},
+      {k:'ext4w', n:d>7?Math.min(d,28)-7:0, label:`8〜${Math.min(d,28)}日目`},
+      {k:'ext4wplus', n:d>28?d-28:0, label:`29〜${d}日目`},
+    ];
+    tiers.forEach(t=>{
+      const r=rateSum(t.k);
+      if(t.n>0 && r>0) lines.push({item:'延長料', detail:t.label, qty:`${t.n}日`, unit:`${r.toLocaleString()}円`, amount:`${(t.n*r).toLocaleString()}円`});
+    });
+  }
 
   // totalモードのとき設営撤去費合計を末尾に追加
   if(dispMode==='total'){
@@ -2621,6 +2642,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const days=(!eventUndef&&eventDateFrom&&eventDateTo)?Math.round((new Date(eventDateTo)-new Date(eventDateFrom))/86400000)+1:((!eventUndef&&eventDateFrom)?1:daysManual);
   const [showPdf,setShowPdf]=useState(false);
   const [setupDisplayMode,setSetupDisplayMode]=useState('combined'); // 'combined'|'perItem'|'total'
+  const [extDisplayMode,setExtDisplayMode]=useState('included'); // 'included'|'separate'
   const [showLoadingSheet,setShowLoadingSheet]=useState(false);
   const [docType,setDocType]=useState('estimate');
   // カスタム商品入力フォーム
@@ -2771,7 +2793,26 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
           onClose={()=>setShowPdf(false)}
           docType={docType}
           onToggleDoc={()=>setDocType(t=>t==='estimate'?'invoice':'estimate')}
-          extraControls={setupMode!=='none'?(
+          extraControls={(setupMode!=='none'||days>1)?(
+            <div>
+            {days>1&&(
+            <div style={{background:'rgba(255,255,255,0.08)',borderRadius:9,padding:'12px 12px',marginBottom:8}}>
+              <div style={{fontSize:10,color:'rgba(255,255,255,0.6)',marginBottom:8,fontWeight:600}}>延長料の表示方法</div>
+              {[{mode:'included',label:'物品に込み表示',icon:'📦'},{mode:'separate',label:'延長料を別行にまとめる',icon:'📅'}].map(({mode,label,icon})=>(
+                <button key={mode} onClick={()=>setExtDisplayMode(mode)} style={{
+                  width:'100%',marginBottom:4,
+                  background:extDisplayMode===mode?'#1d4ed8':'rgba(255,255,255,0.1)',
+                  color:'#fff',border:extDisplayMode===mode?'1.5px solid #60a5fa':'1px solid rgba(255,255,255,0.15)',
+                  borderRadius:7,padding:'8px 10px',fontSize:11,fontWeight:700,cursor:'pointer',
+                  display:'flex',alignItems:'center',gap:6,textAlign:'left',
+                }}>
+                  <span style={{fontSize:13}}>{icon}</span>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            )}
+            {setupMode!=='none'&&(
             <div style={{background:'rgba(255,255,255,0.08)',borderRadius:9,padding:'12px 12px'}}>
               <div style={{fontSize:10,color:'rgba(255,255,255,0.6)',marginBottom:8,fontWeight:600}}>設営撤去費の表示方法</div>
               {[
@@ -2790,6 +2831,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                   <span>{label}</span>
                 </button>
               ))}
+            </div>
+            )}
             </div>
           ):null}
           onIssue={async (pdfBlob)=>{
@@ -2852,7 +2895,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
             calcExt, calcItemSetup, itemTotal, docType,
             setupDateFrom, setupDateTo, eventDateFrom, eventDateTo, teardownDateFrom, teardownDateTo,
             setupUndef, eventUndef, teardownUndef,
-            setupDisplayMode,
+            setupDisplayMode, extDisplayMode,
           }}/>
         </PrintModal>
       )}
@@ -3286,7 +3329,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                   cartSub, subTotal, tax, total, note:quoteNote, discountAmt, regularDiscountAmt, roundingDiscountAmt,
                   calcExt, calcItemSetup, itemTotal, docType,
                   setupDateFrom, setupDateTo, eventDateFrom, eventDateTo, teardownDateFrom, teardownDateTo,
-                  setupUndef, eventUndef, teardownUndef,
+                  setupUndef, eventUndef, teardownUndef, extDisplayMode,
                 }}/>
               </div>
               </div>{/* /縮小コンテナ */}
