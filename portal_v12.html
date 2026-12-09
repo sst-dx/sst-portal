@@ -2453,7 +2453,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
      icon:<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={C.blue} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>},
     {label:'今月の問い合わせ',go:'projects',goMonth:_ym,value:String(_mon.length),unit:'件',sub:'見積金額 入力済み '+_mon.filter(r=>Number(r.amount)>0).length+'件',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
     {label:(_slLast?_slLast.replace('-','年')+'月':'直近')+'の売上',value:_yen(_slAmt),unit:'円',fs:24,sub:'売上管理（テント・鉄工）',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
-    {label:'今年の売上',value:_yen(_slYear),unit:'円',fs:24,sub:(_slYM.length?_slYM[0].slice(5).replace(/^0/,'')+'〜'+_slYM[_slYM.length-1].slice(5).replace(/^0/,'')+'月の実績 / ':'')+'問い合わせ経由の受注 '+_won.length+'件（見積 '+_yen(_wonAmt)+'円）',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
+    {label:'今年の売上',value:_yen(_slYear),unit:'円',fs:24,sub:(_slYM.length?_slYM[0].slice(5).replace(/^0/,'')+'〜'+_slYM[_slYM.length-1].slice(5).replace(/^0/,'')+'月の実績（テント・鉄工）':'売上管理（テント・鉄工）'),icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
   ];
 
   const menuGroups=[
