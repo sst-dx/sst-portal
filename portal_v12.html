@@ -2451,7 +2451,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const stats=[
     {label:'未対応問い合わせ',value:String(_un.length),unit:'件',sub:'うち直近30日 '+_un30+'件',
      icon:<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={C.blue} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>},
-    {label:'今月の問い合わせ',value:String(_mon.length),unit:'件',sub:'見積金額 入力済み '+_mon.filter(r=>Number(r.amount)>0).length+'件',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
+    {label:'今月の問い合わせ',go:'projects',goMonth:_ym,value:String(_mon.length),unit:'件',sub:'見積金額 入力済み '+_mon.filter(r=>Number(r.amount)>0).length+'件',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
     {label:(_slLast?_slLast.replace('-','年')+'月':'直近')+'の売上',value:_yen(_slAmt),unit:'円',fs:24,sub:'売上管理（テント・鉄工）',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
     {label:'今年の売上',value:_yen(_slYear),unit:'円',fs:24,sub:(_slYM.length?_slYM[0].slice(5).replace(/^0/,'')+'〜'+_slYM[_slYM.length-1].slice(5).replace(/^0/,'')+'月の実績 / ':'')+'問い合わせ経由の受注 '+_won.length+'件（見積 '+_yen(_wonAmt)+'円）',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
   ];
@@ -2501,7 +2501,8 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
 
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14,marginBottom:28}}>
         {stats.map(s=>(
-          <div key={s.label} style={{
+          <div key={s.label} onClick={s.go?()=>{try{window.__pjMonth=s.goMonth||'';}catch(e){}setPage(s.go);}:undefined} title={s.go?'クリックで案件管理（今月分）を開く':undefined} style={{
+            cursor:s.go?'pointer':'default',
             background:C.surface,borderRadius:12,padding:'16px 20px',
             border:`1px solid ${C.border}`,
             boxShadow:'0 1px 3px rgba(15,42,92,0.07)',
@@ -6448,6 +6449,7 @@ function ProjectsPage({user}){
   const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:''};
   const [f,setF]=useState(blank);
   const [q,setQ]=useState('');
+  const [pMonth,setPMonth]=useState(()=>{try{const m=window.__pjMonth||'';window.__pjMonth='';return m||'全期間';}catch(e){return '全期間';}});
   const [editId,setEditId]=useState(null);
   const [customers,setCustomers]=useState([]);
   useEffect(()=>{supabase.from('customers').select('id,name').order('name').then(({data})=>setCustomers(data||[]));},[]);
@@ -6502,7 +6504,8 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setEditId(null);setShow(true);};
   const openEdit=r=>{setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
-  const searched=rows.filter(r=>!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q)));
+  const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
+  const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
   const byDept=d=>searched.filter(r=>(r.department||'テント部')===d);
   const [pSortK,setPSortK]=useState('inquiry_date');const [pSortD,setPSortD]=useState('desc');
@@ -6558,6 +6561,10 @@ function ProjectsPage({user}){
 
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="案件番号・概要・顧客・担当で検索" style={{...inp,maxWidth:320}}/>
+        <select value={pMonth} onChange={e=>setPMonth(e.target.value)} style={{...inp,width:'auto',maxWidth:180,cursor:'pointer',fontWeight:pMonth!=='全期間'?700:400,color:pMonth!=='全期間'?C.blue:undefined}} title="問い合わせ月で絞り込み">
+          <option value="全期間">問い合わせ月：全期間</option>
+          {pMonths.map(m=><option key={m} value={m}>{'問い合わせ月：'+m.replace('-','年')+'月'}</option>)}
+        </select>
         <select value={pSortK+':'+pSortD} onChange={e=>{const [k,d]=e.target.value.split(':');setPSortK(k);setPSortD(d);}} style={{...inp,width:'auto',maxWidth:240,cursor:'pointer'}} title="並べ替え">
           {[['inquiry_date','問合せ日'],['number','案件番号'],['amount','見積金額'],['cost','原価'],['profit','粗利'],['priority','優先度'],['status','ステータス'],['customer_name','顧客'],['hq_staff','本社担当'],['department','部門'],['summary','案件概要']].map(([k,l])=>[<option key={k+'d'} value={k+':desc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（大きい・新しい順）':'（降順）')}</option>,<option key={k+'a'} value={k+':asc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（小さい・古い順）':'（昇順）')}</option>])}
         </select>
