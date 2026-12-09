@@ -6419,7 +6419,9 @@ const WO_STAGES=[
 function ProjectsPage({user}){
   const PRIORITIES=['かなり急ぎ','急ぎ','通常','ゆっくり'];
   const STAFF=['砂辺昭伸','仲本清貴','宇栄原裕治','壱清','金城英樹','渡久地宏明','宮城厚子'];
-  const STATUS_COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成中':'#b45309','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b'};
+  const STATUS_COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成中':'#b45309','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
+  const STATUSES=['未対応','対応中','見積作成中','現場確認予定','返答待ち','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
+  const WON=['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了'];
   const PRI_COLOR={'かなり急ぎ':C.red,'急ぎ':C.amber,'通常':C.textSub,'ゆっくり':C.textMuted};
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
   const [rows,setRows]=useState([]);
@@ -6491,6 +6493,18 @@ function ProjectsPage({user}){
   const pv=r=>pSortK==='profit'?(Number(r.amount)||0)-(Number(r.cost)||0):(pSortK==='amount'||pSortK==='cost')?(Number(r[pSortK])||0):pSortK==='priority'?PRIORITIES.indexOf(r.priority):String(r[pSortK]||'');
   const shown0=dept==='合計'?searched:byDept(dept);
   const shown=[...shown0].sort((a,b)=>{const x=pv(a),y=pv(b);if(x===y)return String(b.number||'').localeCompare(String(a.number||''));if(x===''||x===-1)return 1;if(y===''||y===-1)return -1;const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'ja');return pSortD==='asc'?c:-c;});
+  const [showKpi,setShowKpi]=useState(false);
+  const setStatus=async(r,st)=>{
+    const {error}=await supabase.from('projects').update({status:st}).eq('id',r.id);
+    if(error){setErr('ステータス更新エラー: '+error.message);return;}
+    setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:st}:x));
+  };
+  const kpiN=shown0.length;
+  const kpiWon=shown0.filter(r=>WON.includes(r.status)).length;
+  const kpiLost=shown0.filter(r=>r.status==='キャンセル').length;
+  const kpiOpen=shown0.filter(r=>!WON.includes(r.status)&&r.status!=='キャンセル').length;
+  const pct=(a,b)=>b>0?(Math.round(a/b*1000)/10)+'%':'-';
+  const kpiMonths=(()=>{const m={};shown0.forEach(r=>{const k=String(r.inquiry_date||'').slice(0,7);if(!k)return;const o=m[k]||(m[k]={n:0,won:0,lost:0,amt:0,wonAmt:0,cost:0});o.n++;const a=Number(r.amount)||0;o.amt+=a;o.cost+=Number(r.cost)||0;if(WON.includes(r.status)){o.won++;o.wonAmt+=a;}else if(r.status==='キャンセル')o.lost++;});return Object.keys(m).sort().reverse().slice(0,12).map(k=>[k,m[k]]);})();
   const totAmount=sumOf(shown,'amount');
   const totCost=sumOf(shown,'cost');
   const totProfit=totAmount-totCost;
@@ -6531,11 +6545,28 @@ function ProjectsPage({user}){
         <select value={pSortK+':'+pSortD} onChange={e=>{const [k,d]=e.target.value.split(':');setPSortK(k);setPSortD(d);}} style={{...inp,width:'auto',maxWidth:240,cursor:'pointer'}} title="並べ替え">
           {[['inquiry_date','問合せ日'],['number','案件番号'],['amount','見積金額'],['cost','原価'],['profit','粗利'],['priority','優先度'],['status','ステータス'],['customer_name','顧客'],['hq_staff','本社担当'],['department','部門'],['summary','案件概要']].map(([k,l])=>[<option key={k+'d'} value={k+':desc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（大きい・新しい順）':'（降順）')}</option>,<option key={k+'a'} value={k+':asc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（小さい・古い順）':'（昇順）')}</option>])}
         </select>
-        <Soon>ステータス変更</Soon><Soon>KPI・受注率</Soon><Soon>工程ガント</Soon><Soon>製作指示書連携</Soon><Soon>請求書発行</Soon><Soon>原価の自動計算</Soon>
+        <button onClick={()=>setShowKpi(v=>!v)} style={{padding:'6px 14px',border:'1px solid '+(showKpi?C.navy:C.border),borderRadius:8,fontSize:12,fontWeight:700,color:showKpi?'#fff':C.navy,background:showKpi?C.navy:'#fff',cursor:'pointer'}}>📊 KPI・受注率 {showKpi?'▲':'▼'}</button><Soon>工程ガント</Soon><Soon>製作指示書連携</Soon><Soon>請求書発行</Soon><Soon>原価の自動計算</Soon>
       </div>
 
       {err&&<div style={{background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:12,borderRadius:8,marginBottom:12,fontSize:13}}>{err}</div>}
 
+      {showKpi&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,padding:'14px 16px',marginBottom:16}}>
+        <div style={{fontSize:14,fontWeight:800,color:C.navy,marginBottom:10}}>📊 KPI（{dept}）</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,marginBottom:12}}>
+          {[['受注率（全案件ベース）',pct(kpiWon,kpiN),'受注系 '+kpiWon+' ÷ 全 '+kpiN+' 件',C.green],['成約率（決着ベース）',pct(kpiWon,kpiWon+kpiLost),'受注系 '+kpiWon+' ÷（受注系＋キャンセル '+kpiLost+'）',C.blue],['進行中',kpiOpen+' 件','受注・キャンセル以外',C.amber],['受注金額',yen(shown0.filter(r=>WON.includes(r.status)).reduce((s,r)=>s+(Number(r.amount)||0),0)),'受注系の見積金額合計',C.navy]].map(([l,v,sub,c])=>(
+            <div key={l} style={{border:'1px solid '+C.borderLight,borderRadius:10,padding:'10px 12px'}}>
+              <div style={{fontSize:12,color:C.textSub,fontWeight:700}}>{l}</div>
+              <div style={{fontSize:20,fontWeight:800,color:c,marginTop:2}}>{v}</div>
+              <div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{sub}</div>
+            </div>))}
+        </div>
+        <div style={{overflow:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:640}}>
+          <thead><tr>{['問合せ月','案件数','受注','キャンセル','受注率','見積金額','受注金額','粗利'].map(h=><th key={h} style={{...th,textAlign:h==='問合せ月'?'left':'right'}}>{h}</th>)}</tr></thead>
+          <tbody>{kpiMonths.map(([k,o])=>(<tr key={k}>
+            <td style={{...td,fontWeight:700}}>{k}</td><td style={{...td,textAlign:'right'}}>{o.n}</td><td style={{...td,textAlign:'right'}}>{o.won}</td><td style={{...td,textAlign:'right'}}>{o.lost}</td><td style={{...td,textAlign:'right',fontWeight:700}}>{pct(o.won,o.n)}</td><td style={{...td,textAlign:'right'}}>{yen(o.amt)}</td><td style={{...td,textAlign:'right'}}>{yen(o.wonAmt)}</td><td style={{...td,textAlign:'right',color:(o.amt-o.cost)>=0?C.green:C.red}}>{yen(o.amt-o.cost)}</td></tr>))}</tbody>
+        </table></div>
+        <div style={{fontSize:11,color:C.textMuted,marginTop:8}}>受注系＝受注・受注/製作待ち・受注/施工待ち・製作中・施工中・完了。月は問合せ日ベース、直近12か月。</div>
+      </div>}
       <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:980}}>
           <thead><tr>
@@ -6557,7 +6588,7 @@ function ProjectsPage({user}){
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.amount)}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>
-                <td style={td}><span style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,borderRadius:12,padding:'3px 10px',whiteSpace:'nowrap'}}>{r.status}</span></td>
+                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select></td>
                 <td style={td}><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button></td>
               </tr>);
             })}
@@ -6573,7 +6604,7 @@ function ProjectsPage({user}){
         </table>
       </div>
       <div style={{marginTop:14,padding:'12px 16px',background:C.amberLight,border:'1px solid '+C.amberBorder,borderRadius:10,fontSize:12,color:C.amber}}>
-        フェーズ2で開発予定：ステータス変更・案件の削除・KPI（受注率/着手率）・工程ガント・製作指示書/請求書との連携・原価の自動計算（見積の生地種類・寸法から算出）
+        フェーズ2で開発予定：案件の削除・工程ガント・製作指示書/請求書との連携・原価の自動計算（見積の生地種類・寸法から算出）
       </div>
 
       {show&&ReactDOM.createPortal(
