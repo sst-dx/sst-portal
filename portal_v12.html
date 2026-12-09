@@ -6528,6 +6528,9 @@ function ProjectsPage({user}){
 
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="案件番号・概要・顧客・担当で検索" style={{...inp,maxWidth:320}}/>
+        <select value={pSortK+':'+pSortD} onChange={e=>{const [k,d]=e.target.value.split(':');setPSortK(k);setPSortD(d);}} style={{...inp,width:'auto',maxWidth:240,cursor:'pointer'}} title="並べ替え">
+          {[['inquiry_date','問合せ日'],['number','案件番号'],['amount','見積金額'],['cost','原価'],['profit','粗利'],['priority','優先度'],['status','ステータス'],['customer_name','顧客'],['hq_staff','本社担当'],['department','部門'],['summary','案件概要']].map(([k,l])=>[<option key={k+'d'} value={k+':desc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（大きい・新しい順）':'（降順）')}</option>,<option key={k+'a'} value={k+':asc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（小さい・古い順）':'（昇順）')}</option>])}
+        </select>
         <Soon>ステータス変更</Soon><Soon>KPI・受注率</Soon><Soon>工程ガント</Soon><Soon>製作指示書連携</Soon><Soon>請求書発行</Soon><Soon>原価の自動計算</Soon>
       </div>
 
