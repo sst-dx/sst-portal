@@ -6613,6 +6613,8 @@ function CustomersPage({user}){
   const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社'};
   const [f,setF]=useState(blank);
   const [baseF,setBaseF]=useState('合計');
+  const [sortK,setSortK]=useState('last');
+  const [sortD,setSortD]=useState('desc');
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
 
   const load=async()=>{
@@ -6630,7 +6632,10 @@ function CustomersPage({user}){
     const l=listOf(c);
     return {n:l.length,amt:l.reduce((s,p)=>s+(Number(p.amount)||0),0),list:l};
   };
-  const searched=rows.filter(r=>(baseF==='合計'||(r.base||'本社')===baseF)&&(!q||[r.name,r.kana,r.contact_person,r.phone,r.address].some(v=>(v||'').includes(q))));
+  const searched0=rows.filter(r=>(baseF==='合計'||(r.base||'本社')===baseF)&&(!q||[r.name,r.kana,r.contact_person,r.phone,r.address,r.notes].some(v=>(v||'').includes(q))));
+  const dmap={};rows.forEach(r=>{const ds=[];listOf(r).forEach(p=>{if(p.inquiry_date)ds.push(String(p.inquiry_date).slice(0,10));});String(r.notes||'').replace(/【伝言メモ】(\d{4}-\d{2}-\d{2})/g,(m,d)=>{ds.push(d);return m;});ds.sort();dmap[r.id]={first:ds[0]||'',last:ds[ds.length-1]||''};});
+  const sv=r=>sortK==='last'?dmap[r.id].last:sortK==='first'?dmap[r.id].first:sortK==='name'?String(r.kana||r.name||''):sortK==='n'?statOf(r).n:sortK==='amt'?statOf(r).amt:'';
+  const searched=[...searched0].sort((a,b)=>{const x=sv(a),y=sv(b);if(x===y)return 0;if(x==='')return 1;if(y==='')return -1;const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'ja');return sortD==='asc'?c:-c;});
 
   const delCustomer=async(r)=>{
     const n=statOf(r).n;
@@ -6695,29 +6700,32 @@ function CustomersPage({user}){
       {err&&<div style={{background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:12,borderRadius:8,marginBottom:12,fontSize:13}}>{err}</div>}
 
       <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
-        <table style={{width:'100%',borderCollapse:'collapse',minWidth:860}}>
+        <table style={{width:'100%',borderCollapse:'collapse',minWidth:1100}}>
           <thead><tr>
-            {['顧客名','拠点','担当者','電話','メール','住所','案件数','見積金額合計',''].map(h=><th key={h} style={{...th,textAlign:['案件数','見積金額合計'].includes(h)?'right':'left'}}>{h}</th>)}
+            {[['顧客名','name'],['拠点'],['担当者'],['電話'],['メール'],['住所'],['最終問い合わせ','last'],['初回問い合わせ','first'],['案件数','n'],['見積金額合計','amt'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(sortK===k)setSortD(sortD==='asc'?'desc':'asc');else{setSortK(k);setSortD(k==='name'?'asc':'desc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['案件数','見積金額合計'].includes(h)?'right':'left',color:k&&sortK===k?C.navy:C.textSub}}>{h}{k&&sortK===k?(sortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
           </tr></thead>
           <tbody>
-            {loading&&<tr><td colSpan={9} style={{...td,textAlign:'center',color:C.textMuted}}>読み込み中...</td></tr>}
-            {!loading&&searched.length===0&&<tr><td colSpan={9} style={{...td,textAlign:'center',color:C.textMuted,padding:32}}>顧客がありません。「＋ 新規顧客登録」から追加してください。</td></tr>}
+            {loading&&<tr><td colSpan={11} style={{...td,textAlign:'center',color:C.textMuted}}>読み込み中...</td></tr>}
+            {!loading&&searched.length===0&&<tr><td colSpan={11} style={{...td,textAlign:'center',color:C.textMuted,padding:32}}>顧客がありません。「＋ 新規顧客登録」から追加してください。</td></tr>}
             {searched.map(r=>{
               const s=statOf(r);
               const isOpen=openId===r.id||(!!q&&searched.length<=3);
               return(<React.Fragment key={r.id}><tr>
-                <td style={{...td,minWidth:180}}><div style={{fontWeight:700,color:C.navy}}>{r.name}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{r.notes}</div>}</td>
+                <td style={{...td,minWidth:180}}><div style={{fontWeight:700,color:C.navy}}>{r.name}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2,maxWidth:320,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{String(r.notes).split('\n')[0]}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.base||'本社'}</td>
                 <td style={td}>{r.contact_person||'-'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.phone||'-'}</td>
                 <td style={td}>{r.email||'-'}</td>
                 <td style={{...td,minWidth:160}}>{r.address||'-'}</td>
+                <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].last||'-'}</td>
+                <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].first||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(s.amt)}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:6}}>{isOpen?'履歴を閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 12px',border:'1px solid '+C.redBorder,background:C.redLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>削除</button></td>
               </tr>
-              {isOpen&&<tr><td colSpan={9} style={{...td,background:C.bg,padding:'10px 16px 14px'}}>
+              {isOpen&&<tr><td colSpan={11} style={{...td,background:C.bg,padding:'10px 16px 14px'}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）</div>
+                {r.notes&&<div style={{fontSize:12,color:C.text,background:'#fff',border:'1px solid '+C.borderLight,borderRadius:6,padding:'8px 10px',marginBottom:8,whiteSpace:'pre-wrap',maxHeight:220,overflow:'auto'}}>{r.notes}</div>}
                 {s.list.length===0?<div style={{fontSize:12,color:C.textMuted}}>この顧客の案件はまだありません。</div>:
                 <table style={{width:'100%',borderCollapse:'collapse'}}><tbody>
                   {s.list.map(p=>(<tr key={p.id}>
