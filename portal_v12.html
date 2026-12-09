@@ -6526,7 +6526,7 @@ function ProjectsPage({user}){
 
   const inp={width:'100%',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,boxSizing:'border-box',fontFamily:'inherit'};
   const lbl={fontSize:12,fontWeight:700,color:C.textSub,marginBottom:4,display:'block'};
-  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap'};
+  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap',position:'sticky',top:0,zIndex:2};
   const td={padding:'10px 12px',fontSize:13,color:C.text,borderBottom:'1px solid '+C.borderLight,verticalAlign:'middle'};
   const Soon=({children})=>(<span title="フェーズ2で開発予定" style={{display:'inline-flex',alignItems:'center',gap:6,padding:'6px 12px',border:'1px dashed '+C.border,borderRadius:8,fontSize:12,color:C.textMuted,background:C.bg,cursor:'not-allowed'}}>{children}<span style={{fontSize:10,fontWeight:700,color:C.amber,background:C.amberLight,border:'1px solid '+C.amberBorder,borderRadius:10,padding:'1px 7px'}}>フェーズ2</span></span>);
 
@@ -6581,7 +6581,7 @@ function ProjectsPage({user}){
         </table></div>
         <div style={{fontSize:11,color:C.textMuted,marginTop:8}}>受注系＝受注・受注/製作待ち・受注/施工待ち・製作中・施工中・完了。月は問合せ日ベース、直近12か月。</div>
       </div>}
-      <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
+      <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:980}}>
           <thead><tr>
             {[['案件番号','number'],['部門','department'],['問合せ日','inquiry_date'],['案件概要','summary'],['顧客','customer_name'],['優先度','priority'],['本社担当','hq_staff'],['見積金額','amount'],['原価','cost'],['粗利','profit'],['売上額'],['ステータス','status'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(pSortK===k)setPSortD(pSortD==='asc'?'desc':'asc');else{setPSortK(k);setPSortD(['amount','cost','profit','inquiry_date','number'].includes(k)?'desc':'asc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['見積金額','原価','粗利','売上額'].includes(h)?'right':'left',color:k&&pSortK===k?C.navy:C.textSub}}>{h}{k&&pSortK===k?(pSortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
@@ -6688,7 +6688,7 @@ function SalesPage({user}){
   const matrix=(()=>{const m={};rows.forEach(r=>{const k=r.sales_month||'-';const o=m[k]||(m[k]={'テント':0,'鉄工':0,n:0});o[r.department]=(o[r.department]||0)+r.amount;o.n++;});return Object.keys(m).sort().map(k=>[k,m[k]]);})();
   const byCust=(()=>{const m={};base.forEach(r=>{const k=norm(r.customer_name)||r.customer_name;const o=m[k]||(m[k]={name:r.customer_name,n:0,amt:0,linked:0});o.n++;o.amt+=r.amount;if(r.project_id)o.linked++;});return Object.values(m).sort((a,b)=>b.amt-a.amt);})();
   const inp={width:'100%',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,boxSizing:'border-box',fontFamily:'inherit'};
-  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap'};
+  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap',position:'sticky',top:0,zIndex:2};
   const td={padding:'10px 12px',fontSize:13,color:C.text,borderBottom:'1px solid '+C.borderLight,verticalAlign:'middle'};
   const chip=(on)=>({padding:'7px 18px',borderRadius:20,border:'1px solid '+(on?C.navy:C.border),background:on?C.navy:'#fff',color:on?'#fff':C.textSub,fontSize:13,fontWeight:700,cursor:'pointer'});
   const setProject=async(r,pid)=>{
@@ -6749,20 +6749,20 @@ function SalesPage({user}){
             <div style={{fontSize:22,fontWeight:800,color:c,marginTop:4}}>{v}</div>
           </div>))}
       </div>
-      {view==='month'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
+      {view==='month'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:560}}>
           <thead><tr>{['売上月','件数','テント','鉄工','合計'].map(h=><th key={h} style={{...th,textAlign:h==='売上月'?'left':'right'}}>{h}</th>)}</tr></thead>
           <tbody>{matrix.map(([k,o])=>(<tr key={k}><td style={{...td,fontWeight:700}}>{k}</td><td style={{...td,textAlign:'right'}}>{o.n}</td><td style={{...td,textAlign:'right'}}>{yen(o['テント'])}</td><td style={{...td,textAlign:'right'}}>{yen(o['鉄工'])}</td><td style={{...td,textAlign:'right',fontWeight:700}}>{yen(o['テント']+o['鉄工'])}</td></tr>))}</tbody>
           {matrix.length>0&&<tfoot><tr><td style={{...td,fontWeight:800,background:C.bg}}>合計</td><td style={{...td,textAlign:'right',fontWeight:800,background:C.bg}}>{matrix.reduce((s,[,o])=>s+o.n,0)}</td><td style={{...td,textAlign:'right',fontWeight:800,background:C.bg}}>{yen(matrix.reduce((s,[,o])=>s+o['テント'],0))}</td><td style={{...td,textAlign:'right',fontWeight:800,background:C.bg}}>{yen(matrix.reduce((s,[,o])=>s+o['鉄工'],0))}</td><td style={{...td,textAlign:'right',fontWeight:800,background:C.bg}}>{yen(matrix.reduce((s,[,o])=>s+o['テント']+o['鉄工'],0))}</td></tr></tfoot>}
         </table>
       </div>}
-      {view==='cust'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
+      {view==='cust'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:560}}>
           <thead><tr>{['得意先','件数','売上金額','案件に紐付け'].map(h=><th key={h} style={{...th,textAlign:h==='得意先'?'left':'right'}}>{h}</th>)}</tr></thead>
           <tbody>{byCust.map(o=>(<tr key={o.name}><td style={td}>{o.name}</td><td style={{...td,textAlign:'right'}}>{o.n}</td><td style={{...td,textAlign:'right',fontWeight:700}}>{yen(o.amt)}</td><td style={{...td,textAlign:'right',color:o.linked?C.green:C.textMuted}}>{o.linked} / {o.n}</td></tr>))}</tbody>
         </table>
       </div>}
-      {view==='list'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
+      {view==='list'&&<div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:1100}}>
           <thead><tr>{['日付','伝票№','区分','得意先','担当','部署','摘要','金額','案件',''].map(h=><th key={h} style={{...th,textAlign:h==='金額'?'right':'left'}}>{h}</th>)}</tr></thead>
           <tbody>
@@ -6882,7 +6882,7 @@ function CustomersPage({user}){
 
   const inp={width:'100%',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,boxSizing:'border-box',fontFamily:'inherit'};
   const lbl={fontSize:12,fontWeight:700,color:C.textSub,marginBottom:4,display:'block'};
-  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap'};
+  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap',position:'sticky',top:0,zIndex:2};
   const td={padding:'10px 12px',fontSize:13,color:C.text,borderBottom:'1px solid '+C.borderLight,verticalAlign:'middle'};
 
   return(
@@ -6905,7 +6905,7 @@ function CustomersPage({user}){
 
       {err&&<div style={{background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:12,borderRadius:8,marginBottom:12,fontSize:13}}>{err}</div>}
 
-      <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto'}}>
+      <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:1100}}>
           <thead><tr>
             {[['顧客名','name'],['拠点'],['担当者'],['電話'],['メール'],['住所'],['最終問い合わせ','last'],['初回問い合わせ','first'],['案件数','n'],['見積金額合計','amt'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(sortK===k)setSortD(sortD==='asc'?'desc':'asc');else{setSortK(k);setSortD(k==='name'?'asc':'desc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['案件数','見積金額合計'].includes(h)?'right':'left',color:k&&sortK===k?C.navy:C.textSub}}>{h}{k&&sortK===k?(sortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
