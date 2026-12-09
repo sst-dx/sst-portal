@@ -6613,8 +6613,6 @@ function CustomersPage({user}){
   const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社'};
   const [f,setF]=useState(blank);
   const [baseF,setBaseF]=useState('合計');
-  const [mergeSrc,setMergeSrc]=useState(null);
-  const [mergeTo,setMergeTo]=useState('');
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
 
   const load=async()=>{
@@ -6645,20 +6643,6 @@ function CustomersPage({user}){
     if(!b.data||b.data.length===0){alert('削除できませんでした（権限がありません）。');load();return;}
     load();
   };
-  const doMerge=async()=>{
-    const src=mergeSrc;const dst=rows.find(x=>x.id===mergeTo);
-    if(!src||!dst)return;
-    if(!window.confirm('「'+src.name+'」を「'+dst.name+'」に統合します。\n案件は「'+dst.name+'」に付け替わり、「'+src.name+'」は削除されます。よろしいですか？'))return;
-    setSaving(true);
-    const a=await supabase.from('projects').update({customer_id:dst.id,customer_name:dst.name}).eq('customer_id',src.id);
-    const a2=await supabase.from('projects').update({customer_id:dst.id,customer_name:dst.name}).is('customer_id',null).eq('customer_name',src.name);
-    if(a.error||a2.error){setSaving(false);alert('案件の付け替えエラー: '+((a.error||a2.error).message));return;}
-    const b=await supabase.from('customers').delete().eq('id',src.id).select();
-    setSaving(false);
-    if(b.error||!b.data||b.data.length===0){alert('案件は付け替えましたが、統合元の削除ができませんでした。手動で削除してください。');}
-    setMergeSrc(null);setMergeTo('');load();
-  };
-
   const openNew=()=>{setF({...blank,base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
   const openEdit=r=>{setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',address:r.address||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
   const save=async()=>{
@@ -6730,7 +6714,7 @@ function CustomersPage({user}){
                 <td style={{...td,minWidth:160}}>{r.address||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(s.amt)}</td>
-                <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:6}}>{isOpen?'履歴を閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button><button onClick={()=>{setMergeSrc(r);setMergeTo('');}} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>統合</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 12px',border:'1px solid '+C.redBorder,background:C.redLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>削除</button></td>
+                <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:6}}>{isOpen?'履歴を閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 12px',border:'1px solid '+C.redBorder,background:C.redLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>削除</button></td>
               </tr>
               {isOpen&&<tr><td colSpan={9} style={{...td,background:C.bg,padding:'10px 16px 14px'}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）</div>
@@ -6774,23 +6758,6 @@ function CustomersPage({user}){
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
               <button disabled={saving} onClick={save} style={{padding:'9px 22px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>{saving?'保存中...':(editId?'更新する':'登録する')}</button>
-            </div>
-          </div>
-        </div>
-      ,document.body)}
-      {mergeSrc&&ReactDOM.createPortal(
-        <div onClick={()=>!saving&&setMergeSrc(null)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:480,margin:'auto',padding:24}}>
-            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:6}}>顧客の統合</div>
-            <div style={{fontSize:13,color:C.textSub,marginBottom:14,lineHeight:1.6}}>「{mergeSrc.name}」の案件を、統合先の顧客に付け替えます。統合元の「{mergeSrc.name}」は削除されます。</div>
-            <label style={lbl}>統合先の顧客</label>
-            <select style={inp} value={mergeTo} onChange={e=>setMergeTo(e.target.value)}>
-              <option value="">選択してください</option>
-              {rows.filter(x=>x.id!==mergeSrc.id).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja')).map(x=>(<option key={x.id} value={x.id}>{x.name}（{x.base||'本社'}）</option>))}
-            </select>
-            <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
-              <button disabled={saving} onClick={()=>setMergeSrc(null)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
-              <button disabled={saving||!mergeTo} onClick={doMerge} style={{padding:'9px 22px',border:'none',background:mergeTo?C.navy:'#9aa5b8',color:'#fff',borderRadius:8,fontSize:14,fontWeight:700,cursor:mergeTo?'pointer':'default'}}>{saving?'統合中...':'統合する'}</button>
             </div>
           </div>
         </div>
