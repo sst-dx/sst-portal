@@ -6692,7 +6692,7 @@ function ProjectsPage({user}){
       <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
         <table style={{width:'100%',borderCollapse:'collapse',minWidth:980}}>
           <thead><tr>
-            {[['案件番号','number'],['部門','department'],['問合せ日','inquiry_date'],['案件概要','summary'],['顧客','customer_name'],['優先度','priority'],['本社担当','hq_staff'],['見積金額','amount'],['原価','cost'],['粗利','profit'],['売上額'],['ステータス','status'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(pSortK===k)setPSortD(pSortD==='asc'?'desc':'asc');else{setPSortK(k);setPSortD(['amount','cost','profit','inquiry_date','number'].includes(k)?'desc':'asc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['見積金額','原価','粗利','売上額'].includes(h)?'right':'left',color:k&&pSortK===k?C.navy:C.textSub}}>{h}{k&&pSortK===k?(pSortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
+            {[['案件番号','number'],['部門','department'],['問合せ日','inquiry_date'],['顧客','customer_name'],['案件概要','summary'],['優先度','priority'],['本社担当','hq_staff'],['見積金額','amount'],['原価','cost'],['粗利','profit'],['売上額'],['ステータス','status'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(pSortK===k)setPSortD(pSortD==='asc'?'desc':'asc');else{setPSortK(k);setPSortD(['amount','cost','profit','inquiry_date','number'].includes(k)?'desc':'asc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['見積金額','原価','粗利','売上額'].includes(h)?'right':'left',color:k&&pSortK===k?C.navy:C.textSub}}>{h}{k&&pSortK===k?(pSortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
           </tr></thead>
           <tbody>
             {loading&&<tr><td colSpan={13} style={{...td,textAlign:'center',color:C.textMuted}}>読み込み中...</td></tr>}
@@ -6703,8 +6703,8 @@ function ProjectsPage({user}){
                 <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap'}}>{r.number}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.department||'テント部'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
+                <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}</td>
                 <td style={{...td,minWidth:200}}>{r.summary}</td>
-                <td style={td}>{r.customer_name||'-'}</td>
                 <td style={{...td,fontWeight:700,color:PRI_COLOR[r.priority]||C.textSub,whiteSpace:'nowrap'}}>{r.priority}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.amount)}</td>
