@@ -7047,7 +7047,7 @@ function CustomersPage({user}){
       {err&&<div style={{background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:12,borderRadius:8,marginBottom:12,fontSize:13}}>{err}</div>}
 
       <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,overflow:'auto',maxHeight:'calc(100vh - 80px)'}}>
-        <table style={{width:'100%',borderCollapse:'collapse',minWidth:1100}}>
+        <table style={{width:'100%',borderCollapse:'collapse'}}>
           <thead><tr>
             {[['顧客名','name'],['拠点'],['担当者'],['電話'],['メール'],['住所'],['最終問い合わせ','last'],['初回問い合わせ','first'],['案件数','n'],['見積金額合計','amt'],['']].map(([h,k],i)=><th key={i} onClick={k?()=>{if(sortK===k)setSortD(sortD==='asc'?'desc':'asc');else{setSortK(k);setSortD(k==='name'?'asc':'desc');}}:undefined} style={{...th,cursor:k?'pointer':'default',userSelect:'none',textAlign:['案件数','見積金額合計'].includes(h)?'right':'left',color:k&&sortK===k?C.navy:C.textSub}}>{h}{k&&sortK===k?(sortD==='asc'?' ▲':' ▼'):(k?' ⇅':'')}</th>)}
           </tr></thead>
@@ -7062,13 +7062,13 @@ function CustomersPage({user}){
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.base||'本社'}</td>
                 <td style={td}>{r.contact_person||'-'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.phone||'-'}</td>
-                <td style={td}>{r.email||'-'}</td>
+                <td style={{...td,wordBreak:'break-all',maxWidth:200}}>{r.email||'-'}</td>
                 <td style={{...td,minWidth:160}}>{r.address||'-'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].last||'-'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].first||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(s.amt)}</td>
-                <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:6}}>{isOpen?'履歴を閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 12px',border:'1px solid '+C.redBorder,background:C.redLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>削除</button></td>
+                <td style={{...td,whiteSpace:'normal',width:190,lineHeight:2.2}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:6}}>{isOpen?'履歴を閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 12px',border:'1px solid '+C.redBorder,background:C.redLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',whiteSpace:'nowrap',marginLeft:6}}>削除</button></td>
               </tr>
               {isOpen&&<tr><td colSpan={11} style={{...td,background:C.bg,padding:'10px 16px 14px'}}><div style={{position:'sticky',left:0,width:'calc(100vw - 340px)',maxWidth:1000,minWidth:320}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）</div>
