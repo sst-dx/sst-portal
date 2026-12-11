@@ -3918,7 +3918,78 @@ function FabricPresetBtns({onAdd}){
   </div>);
 }
 
+async function linkQuoteToProject(o){
+  try{
+    const name=(o.customer||'').trim();const ch=o.choice||{projectId:'',regCust:true};
+    if(ch.projectId==='__none')return null;
+    if(!name&&!ch.projectId)return null;
+    const who=o.user?(o.user.user_metadata?.display_name||o.user.email||''):'';
+    const log=(pid,action,detail)=>supabase.from('project_logs').insert({project_id:pid,actor:who,action,detail:detail||null}).then(()=>{},()=>{});
+    const amount=Math.round(Number(o.amount)||0);
+    let pid=ch.projectId||null,created=false,number='';
+    if(!pid){
+      const nz=s=>String(s||'').replace(/[\s　]/g,'');
+      const {data:cs}=await supabase.from('customers').select('id,name');
+      let c=(cs||[]).find(x=>nz(x.name)===nz(name));
+      let newCust=false;
+      if(!c&&ch.regCust){const r=await supabase.from('customers').insert({name,base:'本社'}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
+      const r=await supabase.from('projects').insert({department:o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成中',number:'PJ-AUTO'}).select('id,number').single();
+      if(r.error)return {error:r.error.message};
+      pid=r.data.id;number=r.data.number;created=true;
+      await log(pid,'見積書から案件を作成',(newCust?'新規顧客も登録　':'')+(o.subject||o.label||''));
+    }else{
+      const {data:p}=await supabase.from('projects').select('number,status').eq('id',pid).single();
+      number=(p&&p.number)||'';
+      const upd={amount,main_doc_id:null};
+      if(p&&['未対応','対応中'].includes(p.status)){upd.status='見積作成中';await log(pid,'ステータス変更',p.status+' → 見積作成中');}
+      await supabase.from('projects').update(upd).eq('id',pid);
+    }
+    const {error:de}=await supabase.from('documents').update({project_id:pid}).eq('id',o.docId);
+    if(de)return {error:'見積書の紐づけ: '+de.message};
+    await log(pid,'見積書を発行',(o.docLabel||'見積書')+' ¥'+amount.toLocaleString());
+    return {pid,created,number};
+  }catch(e){return {error:String(e&&e.message||e)};}
+}
+
+function QuoteLinkBox({customer,state,onState}){
+  const [cs,setCs]=useState([]);
+  const [pj,setPj]=useState([]);
+  const nz=s=>String(s||'').replace(/[\s　]/g,'');
+  const name=(customer||'').trim();
+  useEffect(()=>{
+    supabase.from('customers').select('id,name').then(({data})=>setCs(data||[]));
+    supabase.from('projects').select('id,number,summary,status,customer_id,customer_name').order('created_at',{ascending:false}).limit(1000).then(({data})=>setPj(data||[]));
+  },[]);
+  useEffect(()=>{onState({projectId:'',regCust:true});},[nz(name)]);
+  if(!name)return null;
+  const m=cs.find(c=>nz(c.name)===nz(name));
+  const open=m?pj.filter(p=>(p.customer_id===m.id||nz(p.customer_name)===nz(name))&&!['完了','キャンセル'].includes(p.status)):[];
+  const box={marginTop:8,padding:'8px 10px',background:'rgba(255,255,255,0.12)',borderRadius:8,fontSize:12,color:'#fff'};
+  const sel={marginTop:4,width:'100%',padding:'6px 8px',borderRadius:6,border:'none',fontSize:12,fontFamily:'inherit',color:'#0f2a5c',background:'#fff'};
+  return(
+    <div style={box}>
+      {m?<div>
+        <div style={{fontWeight:700}}>✓ 登録済みのお客様です。この見積書の紐づけ先：</div>
+        <select value={state.projectId} onChange={e=>onState({...state,projectId:e.target.value})} style={sel}>
+          <option value="">新しい案件として作成（来客・訪問）</option>
+          {open.map(p=><option key={p.id} value={p.id}>{p.number}　{p.summary}（{p.status}）</option>)}
+          <option value="__none">案件には紐づけない</option>
+        </select>
+      </div>:<div>
+        <label style={{display:'flex',alignItems:'center',gap:6,fontWeight:700,cursor:'pointer'}}><input type="checkbox" checked={state.regCust} onChange={e=>onState({...state,regCust:e.target.checked})}/>新しいお客様として顧客管理に登録する</label>
+        <div style={{opacity:.8,marginTop:2}}>発行すると、案件も自動で作られ、見積書が履歴に残ります。</div>
+        <select value={state.projectId} onChange={e=>onState({...state,projectId:e.target.value})} style={sel}>
+          <option value="">案件を新規作成（来客・訪問）</option>
+          <option value="__none">案件には紐づけない</option>
+        </select>
+      </div>}
+    </div>
+  );
+}
+
 function FabricPage(){
+  const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
+  const [quoteMsg,setQuoteMsg]=useState('');
   const [cart,setCart]=useState([]); // [{...result, cartId, label}]
   const [fabricAdjust,setFabricAdjust]=useState('');
   const [showFabricPdf,setShowFabricPdf]=useState(false);
@@ -4054,6 +4125,9 @@ function FabricPage(){
               await supabase.from('documents').update({ pdf_url: urlData?.publicUrl }).eq('id', inserted.id);
             }
           }
+          const lk=await linkQuoteToProject({customer:fabCustomer,subject:fabSubject,label:'生地見積り',docLabel:'生地見積書',amount:cartTotal,docId:inserted?.id,choice:quoteLink,user:u});
+          if(lk&&lk.error){setQuoteMsg('⚠ 案件への紐づけに失敗: '+lk.error);}
+          else if(lk&&lk.pid){setQuoteMsg('✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+'見積書を紐づけました');}
           return true;
         }}
       >
@@ -4091,6 +4165,7 @@ function FabricPage(){
               <HonorificSelect value={fabHonorific} onChange={setFabHonorific} dark={true}/>
               <input value={fabSubject} onChange={ev=>setFabSubject(ev.target.value)} placeholder="件名" style={{flex:1,background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:7,padding:'7px 10px',fontSize:12,color:'#fff'}}/>
             </div>
+            <QuoteLinkBox customer={fabCustomer} state={quoteLink} onState={setQuoteLink}/>
             <div style={{marginTop:8}}>
               <input value={fabBillNote} onChange={ev=>setFabBillNote(ev.target.value)} placeholder="備考・支払い条件（見積書下部に表示）" style={{width:'100%',boxSizing:'border-box',background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:7,padding:'7px 10px',fontSize:12,color:'#fff'}}/>
             </div>
@@ -4106,6 +4181,7 @@ function FabricPage(){
               style={{background:'#fff',color:C.navy,border:'none',borderRadius:8,padding:'10px 18px',fontSize:13,fontWeight:700,cursor:'pointer'}}>
               📄 PDF出力（{cart.length}件）
             </button>
+            {quoteMsg&&<div style={{color:'#fff',fontSize:12,fontWeight:700,textAlign:'center'}}>{quoteMsg}</div>}
           </div>
         </div>
       )}
@@ -6594,11 +6670,11 @@ function QuotesModal({project,user,onClose,onChange}){
         <div style={{padding:'16px 20px'}}>
           {msg&&<div style={{marginBottom:10,padding:'8px 12px',background:C.redLight,border:'1px solid '+C.redBorder,borderRadius:8,fontSize:12,color:C.red}}>{msg}</div>}
           <div style={{fontSize:13,fontWeight:800,color:C.navy,marginBottom:6}}>この案件の見積書（{linked.length}件）</div>
-          <div style={{fontSize:11,color:C.textMuted,marginBottom:8}}>「採用」にした見積書の金額が、案件の見積金額に入ります。選ばなければ最新の1通です。</div>
+          <div style={{fontSize:11,color:C.textMuted,marginBottom:8}}>{linked.length>1?'複数あるときは、左の○で金額に使う見積書を選べます。選ばなければ最新の1通です。':'この見積書の金額が、案件の見積金額に入ります。'}</div>
           {loading?<div style={{fontSize:12,color:C.textMuted}}>読み込み中…</div>:linked.length===0?<div style={{fontSize:12,color:C.textMuted,textAlign:'center',padding:12,background:C.bg,borderRadius:8}}>まだ紐づいた見積書はありません。下の一覧から追加してください。</div>:
           linked.map((d,i)=>{const on=ad&&ad.id===d.id;return(
             <div key={d.id} style={{display:'flex',alignItems:'center',gap:10,padding:'10px 10px',marginBottom:6,border:'1px solid '+(on?C.blueBorder:C.border),background:on?C.blueLight:'#fff',borderRadius:10,flexWrap:'wrap'}}>
-              <label style={{display:'flex',alignItems:'center',gap:4,fontSize:12,fontWeight:700,color:on?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap'}}><input type="radio" checked={!!on} onChange={()=>choose(d)}/>採用</label>
+              {linked.length>1&&<label title="この見積書の金額を案件に使う" style={{display:'flex',alignItems:'center',cursor:'pointer'}}><input type="radio" checked={!!on} onChange={()=>choose(d)}/></label>}
               {chip(d)}{i===0&&<span style={{fontSize:10,fontWeight:700,color:C.green,border:'1px solid '+C.green,borderRadius:8,padding:'0 6px'}}>最新</span>}
               <div style={{flex:1,minWidth:160,fontSize:12,color:C.textSub}}><div style={{fontWeight:700,color:C.navy}}>{d.project_name||d.customer_name||'（名称なし）'}</div>{dateOf(d)}{d.created_by_name?'　'+d.created_by_name:''}</div>
               <div style={{fontSize:15,fontWeight:800,color:C.navy,whiteSpace:'nowrap'}}>{yen(d.total_amount)}</div>
