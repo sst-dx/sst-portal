@@ -6526,7 +6526,9 @@ function FilesModal({target,user,onClose,onChange}){
     </div>,document.body);
 }
 
-function QuotesModal({project,onClose,onChange}){
+function QuotesModal({project,user,onClose,onChange}){
+  const who=user?(user.user_metadata?.display_name||user.email||''):'';
+  const logAct=(action,detail)=>supabase.from('project_logs').insert({project_id:project.id,actor:who,action,detail}).then(()=>{},()=>{});
   const EST=['estimate','fabric_estimate','awning_estimate','pawlo_estimate','free_estimate','curtain_estimate','lease_estimate','iron_estimate'];
   const LBL={estimate:'見積書',fabric_estimate:'生地見積り',awning_estimate:'オーニング見積書',pawlo_estimate:'パウロ見積書',free_estimate:'自由見積書',curtain_estimate:'カーテン見積書',lease_estimate:'リース見積書',iron_estimate:'鉄工見積書'};
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
@@ -6560,6 +6562,7 @@ function QuotesModal({project,onClose,onChange}){
     setMsg('');
     const {error}=await supabase.from('documents').update({project_id:project.id}).eq('id',d.id);
     if(error){setMsg('紐づけエラー: '+error.message);return;}
+    logAct('見積書を紐づけ',(LBL[d.doc_type]||'見積書')+' '+yen(d.total_amount));
     const list=await loadLinked();setCands(c=>c.filter(x=>x.id!==d.id));
     await sync(list,mainId);
   };
@@ -6567,11 +6570,12 @@ function QuotesModal({project,onClose,onChange}){
     setMsg('');
     const {error}=await supabase.from('documents').update({project_id:null}).eq('id',d.id);
     if(error){setMsg('解除エラー: '+error.message);return;}
+    logAct('見積書を外す',(LBL[d.doc_type]||'見積書')+' '+yen(d.total_amount));
     const mid=mainId===d.id?null:mainId;setMainId(mid);
     const list=await loadLinked();await loadCands();
     await sync(list,mid);
   };
-  const choose=async d=>{setMainId(d.id);await sync(linked,d.id);};
+  const choose=async d=>{logAct('見積書の採用を変更',(LBL[d.doc_type]||'見積書')+' '+yen(d.total_amount));setMainId(d.id);await sync(linked,d.id);};
   const ad=adopted(linked,mainId);
   const dateOf=d=>d.date_str||String(d.created_at||'').slice(0,10);
   const kw=q.trim();
@@ -6634,8 +6638,15 @@ function ProjectsPage({user}){
   const [saving,setSaving]=useState(false);
   const DEPTS=['テント部','鉄工部','イベント部'];
   const [dept,setDept]=useState('合計');
-  const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:''};
+  const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:''};
   const [f,setF]=useState(blank);
+  const [newCust,setNewCust]=useState(true);
+  const [logs,setLogs]=useState([]);
+  const who=user?(user.user_metadata?.display_name||user.email||''):'';
+  const logAct=(pid,action,detail)=>supabase.from('project_logs').insert({project_id:pid,actor:who,action,detail:detail||null}).then(()=>{},()=>{});
+  const loadLogs=async pid=>{const {data}=await supabase.from('project_logs').select('*').eq('project_id',pid).order('created_at',{ascending:false}).limit(30);setLogs(data||[]);};
+  const normN=s=>String(s||'').replace(/[\s\u3000]/g,'');
+  const matchCust=name=>name?customers.find(c=>normN(c.name)===normN(name)):null;
   const [q,setQ]=useState('');
   const [filesFor,setFilesFor]=useState(null);
   const [fileMap,setFileMap]=useState({});
@@ -6674,11 +6685,17 @@ function ProjectsPage({user}){
   const save=async()=>{
     if(!f.summary.trim()){alert('案件概要を入力してください');return;}
     setSaving(true);
+    let custId=((matchCust(f.customer_name.trim()))||{}).id||null;
+    if(!editId&&!custId&&f.customer_name.trim()&&newCust){
+      const {data:nc,error:ce}=await supabase.from('customers').insert({name:f.customer_name.trim(),base:'本社',contact_person:f.cp.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null}).select('id,name').single();
+      if(ce){setSaving(false);alert('顧客の登録エラー: '+ce.message);return;}
+      custId=nc.id;setCustomers(cs=>[...cs,nc]);
+    }
     const base={
       department:f.department,
       summary:f.summary.trim(),
       customer_name:f.customer_name.trim()||null,
-      customer_id:((customers.find(c=>c.name===f.customer_name.trim()))||{}).id||null,
+      customer_id:custId,
       priority:f.priority,
       amount:parseInt(f.amount,10)||0,
       cost:parseInt(f.cost,10)||0,
@@ -6689,6 +6706,8 @@ function ProjectsPage({user}){
       const {data,error}=await supabase.from('projects').update(base).eq('id',editId).select().single();
       setSaving(false);
       if(error){alert('更新エラー: '+error.message);return;}
+      const old=rows.find(x=>x.id===editId)||{};
+      if((old.hq_staff||'')!==(base.hq_staff||''))logAct(editId,'担当営業を変更',(old.hq_staff||'未選択')+' → '+(base.hq_staff||'未選択'));
       setRows(p=>p.map(x=>x.id===editId?data:x));
       setF(blank);setEditId(null);setShow(false);
       return;
@@ -6697,11 +6716,12 @@ function ProjectsPage({user}){
     setSaving(false);
     if(error){alert('保存エラー: '+error.message);return;}
     setRows(p=>[data,...p]);
-    setF(blank);setShow(false);
+    logAct(data.id,'問い合わせを登録',(base.hq_staff?'担当営業：'+base.hq_staff+'　':'')+base.summary);
+    setF(blank);setNewCust(true);setShow(false);
   };
 
-  const openNew=()=>{setF(blank);setEditId(null);setShow(true);};
-  const openEdit=r=>{setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
+  const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
@@ -6716,6 +6736,7 @@ function ProjectsPage({user}){
   const setStatus=async(r,st)=>{
     const {error}=await supabase.from('projects').update({status:st}).eq('id',r.id);
     if(error){setErr('ステータス更新エラー: '+error.message);return;}
+    logAct(r.id,'ステータス変更',(r.status||'')+' → '+st);
     setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:st}:x));
   };
   const kpiN=shown0.length;
@@ -6832,7 +6853,7 @@ function ProjectsPage({user}){
         </table>
       </div>
       {filesFor&&<FilesModal target={filesFor} user={user} onClose={()=>setFilesFor(null)} onChange={loadFileCounts}/>}
-      {quotesFor&&<QuotesModal project={quotesFor} onClose={()=>setQuotesFor(null)} onChange={()=>{load();loadQuoteCounts();}}/>}
+      {quotesFor&&<QuotesModal project={quotesFor} user={user} onClose={()=>setQuotesFor(null)} onChange={()=>{load();loadQuoteCounts();}}/>}
       <div style={{marginTop:14,padding:'12px 16px',background:C.amberLight,border:'1px solid '+C.amberBorder,borderRadius:10,fontSize:12,color:C.amber}}>
         フェーズ2で開発予定：案件の削除・工程ガント・製作指示書/請求書との連携・原価の自動計算（見積の生地種類・寸法から算出）
       </div>
@@ -6840,21 +6861,32 @@ function ProjectsPage({user}){
       {show&&ReactDOM.createPortal(
         <div onClick={()=>!saving&&setShow(false)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
           <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:560,margin:'auto',padding:24}}>
-            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:4}}>{editId?'案件編集':'新規案件登録'}</div>
+            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:4}}>{editId?'案件編集':'新規問い合わせ登録'}</div>
             <div style={{fontSize:12,color:C.textMuted,marginBottom:16}}>案件番号：{editId?(rows.find(x=>x.id===editId)||{}).number:'登録時に自動採番（SST年-月日-連番）'}</div>
             <div style={{display:'grid',gap:12}}>
               <div><label style={lbl}>部門</label><div style={{display:'flex',gap:8}}>{DEPTS.map(d=><button key={d} type="button" onClick={()=>setF({...f,department:d})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(f.department===d?C.navy:C.border),background:f.department===d?C.navy:'#fff',color:f.department===d?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer'}}>{d}</button>)}</div></div>
+              <div><label style={lbl}>宛名・顧客名</label><input style={inp} list="cust-list" value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="入力すると登録済みの顧客が候補に出ます"/><datalist id="cust-list">{customers.map(c=><option key={c.id} value={c.name}/>)}</datalist>
+                {f.customer_name.trim()&&matchCust(f.customer_name)&&<div style={{fontSize:12,color:C.green,fontWeight:700,marginTop:4}}>✓ 登録済みの顧客です（過去 {rows.filter(x=>x.customer_id===matchCust(f.customer_name).id).length} 件の案件）</div>}
+              </div>
+              {!editId&&f.customer_name.trim()&&!matchCust(f.customer_name)&&<div style={{background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:10,padding:'10px 12px'}}>
+                <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,color:C.blue,cursor:'pointer'}}><input type="checkbox" checked={newCust} onChange={e=>setNewCust(e.target.checked)}/>新しいお客様として顧客管理にも登録する</label>
+                {newCust&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:8}}>
+                  <input style={inp} value={f.cp} onChange={e=>setF({...f,cp:e.target.value})} placeholder="先方の担当者名"/>
+                  <input style={inp} value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} placeholder="電話番号"/>
+                  <input style={{...inp,gridColumn:'1 / span 2'}} value={f.email} onChange={e=>setF({...f,email:e.target.value})} placeholder="メールアドレス"/>
+                </div>}
+              </div>}
               <div><label style={lbl}>案件概要 *</label><input style={inp} value={f.summary} onChange={e=>setF({...f,summary:e.target.value})} placeholder="例：〇〇店 テント張替"/></div>
-              <div><label style={lbl}>顧客名（顧客管理から選択／未登録は手入力）</label><input style={inp} list="cust-list" value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="入力すると登録済みの顧客が候補に出ます"/><datalist id="cust-list">{customers.map(c=><option key={c.id} value={c.name}/>)}</datalist></div>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
                 <div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>
-                <div><label style={lbl}>本社担当</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
+                <div><label style={lbl}>担当営業</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
               </div>
-              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+              {editId&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
                 <div><label style={lbl}>見積金額（円）{editId&&quoteMap[editId]>0&&<span style={{fontSize:10,color:C.blue,fontWeight:700,marginLeft:6}}>見積書から自動（📄で変更）</span>}</label><input style={inp} readOnly={!!(editId&&quoteMap[editId]>0)} inputMode="numeric" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^0-9]/g,'')})}/></div>
                 <div><label style={lbl}>原価（円）※仮入力</label><input style={inp} inputMode="numeric" value={f.cost} onChange={e=>setF({...f,cost:e.target.value.replace(/[^0-9]/g,'')})}/></div>
-              </div>
-              <div><label style={lbl}>備考</label><textarea style={{...inp,minHeight:60}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})}/></div>
+              </div>}
+              <div><label style={lbl}>{editId?'備考':'聞き取りメモ（電話・メールの内容）'}</label><textarea style={{...inp,minHeight:editId?60:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} placeholder={editId?'':'受付で聞いた内容・希望日・場所・連絡のつきやすい時間など'}/></div>
+              {editId&&<div><label style={lbl}>経過ログ</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:logs.map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{String(l.created_at).slice(5,16).replace('T',' ').replace('-','/')}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
