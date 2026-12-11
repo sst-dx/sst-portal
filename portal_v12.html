@@ -2428,7 +2428,7 @@ function TeamTodo({user}){
 
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
-  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date').then(({data})=>setPj(data||[]));},[]);
+  useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
   const [slr,setSlr]=useState([]);
   useEffect(()=>{supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
   const _now=new Date();const _ym=_now.getFullYear()+'-'+String(_now.getMonth()+1).padStart(2,'0');
@@ -2446,6 +2446,9 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const _slYM=[...new Set(slr.filter(r=>String(r.sales_month||'').slice(0,4)===String(_now.getFullYear())).map(r=>r.sales_month))].sort();
   const _d30=new Date(_now.getTime()-30*86400000).toISOString().slice(0,10);
   const _un=pj.filter(r=>r.status==='未対応');
+  const _newPj=pj.filter(r=>!r.confirmed_at).sort((a,b)=>String(b.inquiry_date||'').localeCompare(String(a.inquiry_date||'')));
+  const _dwho=user?(user.user_metadata?.display_name||user.email||''):'';
+  const confirmPj=async r=>{const now=new Date().toISOString();const {error}=await supabase.from('projects').update({confirmed_at:now,confirmed_by:_dwho}).eq('id',r.id);if(error)return;supabase.from('project_logs').insert({project_id:r.id,actor:_dwho,action:'確認（既読）',detail:null}).then(()=>{},()=>{});setPj(p=>p.map(x=>x.id===r.id?{...x,confirmed_at:now}:x));};
   const _un30=_un.filter(r=>(r.inquiry_date||'')>=_d30).length;
   const _yen=n=>n.toLocaleString('ja-JP');
   const stats=[
@@ -2527,17 +2530,20 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
         <div>
 
-          {_un.length>0&&<div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:`1px solid ${C.border}`,marginBottom:20}}>
+          {_newPj.length>0&&<div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:`1px solid ${C.border}`,marginBottom:20}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
-              <div style={{fontSize:13,fontWeight:800,color:C.navy}}>未対応の問い合わせ　<span style={{color:C.red}}>{_un.length}件</span></div>
-              <span onClick={()=>{try{window.__pjStatus='未対応';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>すべて見る ›</span>
+              <div style={{fontSize:13,fontWeight:800,color:C.navy}}>新着案件　<span style={{color:C.red}}>{_newPj.length}件</span><span style={{fontSize:11,fontWeight:500,color:C.textMuted,marginLeft:8}}>確認したら「確認」を押すと既読になります</span></div>
+              <span onClick={()=>{try{window.__pjStatus='';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>案件管理を開く ›</span>
             </div>
-            {_un.slice().sort((a,b)=>String(b.inquiry_date||'').localeCompare(String(a.inquiry_date||''))).slice(0,5).map(r=>(
-              <div key={r.id} onClick={()=>{try{window.__pjStatus='未対応';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{display:'flex',gap:14,padding:'7px 0',borderTop:`1px solid ${C.borderLight}`,fontSize:12,cursor:'pointer',alignItems:'baseline'}}>
+            {_newPj.slice(0,8).map(r=>(
+              <div key={r.id} style={{display:'flex',gap:14,padding:'7px 0',borderTop:`1px solid ${C.borderLight}`,fontSize:12,alignItems:'center'}}>
                 <span style={{color:C.textMuted,width:44,flexShrink:0}}>{String(r.inquiry_date||'').slice(5).replace('-','/')}</span>
-                <b style={{color:C.navy,width:200,flexShrink:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.customer_name||'-'}</b>
-                <span style={{color:C.textSub,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.summary}</span>
+                <span style={{color:C.textSub,width:56,flexShrink:0}}>{(r.department||'').replace('部','')}</span>
+                <b onClick={()=>{try{window.__pjStatus='';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{color:C.navy,width:200,flexShrink:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',cursor:'pointer'}}>{r.customer_name||'-'}</b>
+                <span style={{color:C.textSub,flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.summary}</span>
+                <button onClick={()=>confirmPj(r)} style={{padding:'4px 12px',border:`1px solid ${C.blueBorder}`,background:C.blueLight,color:C.blue,borderRadius:6,fontSize:12,fontWeight:700,cursor:'pointer',flexShrink:0}}>確認</button>
               </div>))}
+            {_newPj.length>8&&<div style={{fontSize:11,color:C.textMuted,paddingTop:6}}>ほか {_newPj.length-8} 件</div>}
           </div>}
           <div style={{display:'grid',gap:16,marginBottom:24}}>
             {menuGroups.filter(g=>g.menus.length>0).map(g=>(
@@ -6802,6 +6808,13 @@ function ProjectsPage({user}){
     logAct(r.id,'ステータス変更',(r.status||'')+' → '+st);
     setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:st}:x));
   };
+  const confirmRow=async r=>{
+    const now=new Date().toISOString();
+    const {error}=await supabase.from('projects').update({confirmed_at:now,confirmed_by:who}).eq('id',r.id);
+    if(error){setErr('確認の記録でエラー: '+error.message);return;}
+    logAct(r.id,'確認（既読）');
+    setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,confirmed_at:now,confirmed_by:who}:x));
+  };
   const kpiN=shown0.length;
   const kpiWon=shown0.filter(r=>WON.includes(r.status)).length;
   const kpiLost=shown0.filter(r=>r.status==='キャンセル').length;
@@ -6889,7 +6902,7 @@ function ProjectsPage({user}){
             {shown.map(r=>{
               const pr=(Number(r.amount)||0)-(Number(r.cost)||0);
               return(<tr key={r.id}>
-                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap'}}>{r.number}</td>
+                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap'}}>{r.number}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.department||'テント部'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
                 <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}</td>
