@@ -2428,7 +2428,7 @@ function TeamTodo({user}){
 
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
-  useEffect(()=>{supabase.from('projects').select('status,amount,cost,inquiry_date').then(({data})=>setPj(data||[]));},[]);
+  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date').then(({data})=>setPj(data||[]));},[]);
   const [slr,setSlr]=useState([]);
   useEffect(()=>{supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
   const _now=new Date();const _ym=_now.getFullYear()+'-'+String(_now.getMonth()+1).padStart(2,'0');
@@ -2527,8 +2527,20 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
         <div>
 
+          {_un.length>0&&<div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:`1px solid ${C.border}`,marginBottom:20}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
+              <div style={{fontSize:13,fontWeight:800,color:C.navy}}>未対応の問い合わせ　<span style={{color:C.red}}>{_un.length}件</span></div>
+              <span onClick={()=>{try{window.__pjStatus='未対応';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>すべて見る ›</span>
+            </div>
+            {_un.slice().sort((a,b)=>String(b.inquiry_date||'').localeCompare(String(a.inquiry_date||''))).slice(0,5).map(r=>(
+              <div key={r.id} onClick={()=>{try{window.__pjStatus='未対応';window.__pjMonth='';}catch(e){}setPage('projects');}} style={{display:'flex',gap:14,padding:'7px 0',borderTop:`1px solid ${C.borderLight}`,fontSize:12,cursor:'pointer',alignItems:'baseline'}}>
+                <span style={{color:C.textMuted,width:44,flexShrink:0}}>{String(r.inquiry_date||'').slice(5).replace('-','/')}</span>
+                <b style={{color:C.navy,width:200,flexShrink:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.customer_name||'-'}</b>
+                <span style={{color:C.textSub,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.summary}</span>
+              </div>))}
+          </div>}
           <div style={{display:'grid',gap:16,marginBottom:24}}>
-            {menuGroups.map(g=>(
+            {menuGroups.filter(g=>g.menus.length>0).map(g=>(
               <div key={g.dept}>
 
                 <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
@@ -2549,7 +2561,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
                     }}
                     onMouseOver={e=>{e.currentTarget.style.borderColor=g.color;e.currentTarget.style.boxShadow=`0 6px 16px ${g.color}25`;e.currentTarget.style.transform='translateY(-2px)';}}
                     onMouseOut={e=>{e.currentTarget.style.borderColor=`${g.color}30`;e.currentTarget.style.boxShadow=`0 1px 4px ${g.color}15`;e.currentTarget.style.transform='translateY(0)';}}>
-                      {m.badge&&(
+                      {false&&m.badge&&(
                         <span style={{position:'absolute',top:8,right:8,background:m.badgeColor,color:'#fff',fontSize:9,borderRadius:3,padding:'2px 6px',fontWeight:800}}>{m.badge}</span>
                       )}
                       <div style={{
@@ -2567,33 +2579,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
             ))}
           </div>
 
-          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
-            <div style={{background:C.surface,borderRadius:12,padding:'16px 18px',border:`1px solid ${C.border}`}}>
-              <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:12,display:'flex',alignItems:'center',gap:6}}>
-                <span style={{width:3,height:12,background:C.blue,borderRadius:2,display:'inline-block'}}/>クイックアクセス
-              </div>
-              {['見積もり一覧','保存済み案件','テンプレート管理','商品・リース一覧'].map(t=>(
-                <div key={t} style={{fontSize:12,color:C.blue,cursor:'pointer',padding:'5px 0',display:'flex',alignItems:'center',gap:5,borderBottom:`1px solid ${C.borderLight}`}}>
-                  <span style={{fontSize:10}}>›</span>{t}
-                </div>
-              ))}
-            </div>
-            <div style={{background:C.surface,borderRadius:12,padding:'16px 18px',border:`1px solid ${C.border}`}}>
-              <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:12,display:'flex',alignItems:'center',gap:6}}>
-                <span style={{width:3,height:12,background:C.blue,borderRadius:2,display:'inline-block'}}/>お知らせ
-              </div>
-              {[
-                {date:'2024/05/14',text:'オーニング見積もり機能を追加しました'},
-                {date:'2024/05/10',text:'生地・カバー見積もりを更新しました'},
-                {date:'2024/05/08',text:'価格表（2024年度版）に更新しました'},
-              ].map((n,i)=>(
-                <div key={i} style={{padding:'5px 0',borderBottom:`1px solid ${C.borderLight}`,fontSize:11}}>
-                  <span style={{color:C.textMuted,marginRight:8}}>{n.date}</span>
-                  <span style={{color:C.textSub}}>{n.text}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+
         </div>
 
         <div style={{display:'flex',flexDirection:'column',gap:16}}>
