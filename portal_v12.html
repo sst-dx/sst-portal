@@ -6733,6 +6733,7 @@ function ProjectsPage({user}){
   const loadQuoteCounts=()=>{supabase.from('documents').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setQuoteMap(m);});};
   useEffect(()=>{loadQuoteCounts();},[]);
   const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成中','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
+  const [manualAmt,setManualAmt]=useState(false);const [logAll,setLogAll]=useState(false);const [showPri,setShowPri]=useState(false);
   const [pStat,setPStat]=useState(()=>{try{const m=window.__pjStatus||'';window.__pjStatus='';return m||'すべて';}catch(e){return 'すべて';}});
   const [pMonth,setPMonth]=useState(()=>{try{const m=window.__pjMonth||'';window.__pjMonth='';return m||'全期間';}catch(e){return '全期間';}});
   const [editId,setEditId]=useState(null);
@@ -6797,7 +6798,7 @@ function ProjectsPage({user}){
   };
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
@@ -6953,16 +6954,16 @@ function ProjectsPage({user}){
                 </div>}
               </div>}
               <div><label style={lbl}>案件概要 *</label><input style={inp} value={f.summary} onChange={e=>setF({...f,summary:e.target.value})} placeholder="例：〇〇店 テント張替"/></div>
-              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
-                <div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,alignItems:'end'}}>
                 <div><label style={lbl}>担当営業</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
+                {(f.priority!=='通常'||showPri)?<div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>:<div style={{paddingBottom:12}}><span onClick={()=>setShowPri(true)} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>＋ 優先度を設定（いまは通常）</span></div>}
               </div>
-              {editId&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
-                <div><label style={lbl}>見積金額（円）{editId&&quoteMap[editId]>0&&<span style={{fontSize:10,color:C.blue,fontWeight:700,marginLeft:6}}>見積書から自動（📄で変更）</span>}</label><input style={inp} readOnly={!!(editId&&quoteMap[editId]>0)} inputMode="numeric" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^0-9]/g,'')})}/></div>
-                <div><label style={lbl}>原価（円）※仮入力</label><input style={inp} inputMode="numeric" value={f.cost} onChange={e=>setF({...f,cost:e.target.value.replace(/[^0-9]/g,'')})}/></div>
+              {editId&&<div style={{display:'grid',gridTemplateColumns:showCost?'1fr 1fr':'1fr',gap:12}}>
+                <div><label style={lbl}>見積金額（円）{editId&&quoteMap[editId]>0&&(manualAmt?<span onClick={()=>setManualAmt(false)} style={{fontSize:10,color:C.red,fontWeight:700,marginLeft:6,cursor:'pointer'}}>手入力中（保存すると見積書の金額より優先）／やめる</span>:<span style={{fontSize:10,color:C.blue,fontWeight:700,marginLeft:6}}>見積書から自動　<span onClick={()=>setManualAmt(true)} style={{textDecoration:'underline',cursor:'pointer'}}>手入力にする</span></span>)}</label><input style={inp} readOnly={!!(editId&&quoteMap[editId]>0&&!manualAmt)} inputMode="numeric" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^0-9]/g,'')})}/></div>
+                {showCost&&<div><label style={lbl}>原価（円）※仮入力</label><input style={inp} inputMode="numeric" value={f.cost} onChange={e=>setF({...f,cost:e.target.value.replace(/[^0-9]/g,'')})}/></div>}
               </div>}
-              <div><label style={lbl}>{editId?'備考':'聞き取りメモ（電話・メールの内容）'}</label><textarea style={{...inp,minHeight:editId?60:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} placeholder={editId?'':'受付で聞いた内容・希望日・場所・連絡のつきやすい時間など'}/></div>
-              {editId&&<div><label style={lbl}>経過ログ</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:logs.map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{String(l.created_at).slice(5,16).replace('T',' ').replace('-','/')}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
+              <div><label style={lbl}>{editId?'備考':'聞き取りメモ（電話・メールの内容）'}</label><textarea style={{...inp,minHeight:editId?40:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} placeholder={editId?'':'受付で聞いた内容・希望日・場所・連絡のつきやすい時間など'}/></div>
+              {editId&&<div><label style={lbl}>経過ログ{logs.length>1&&<span onClick={()=>setLogAll(!logAll)} style={{marginLeft:8,fontSize:11,color:C.blue,cursor:'pointer',fontWeight:700}}>{logAll?'閉じる':'すべて見る（'+logs.length+'件）'}</span>}</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:(logAll?logs:logs.slice(0,1)).map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{String(l.created_at).slice(5,16).replace('T',' ').replace('-','/')}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
