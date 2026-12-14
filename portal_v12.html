@@ -2571,6 +2571,64 @@ function DashProgress({pj,setPage,user}){
   </div>);
 }
 
+function DashVisits(){
+  const [vs,setVs]=useState([]);
+  const [cs,setCs]=useState([]);
+  const [busy,setBusy]=useState(false);
+  const [msg,setMsg]=useState('');
+  const [open,setOpen]=useState(false);
+  const [qs,setQs]=useState({});
+  const [pick,setPick]=useState({});
+  const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});};
+  useEffect(()=>{load();supabase.from('customers').select('id,name').order('name').range(0,4999).then(({data})=>{if(data)setCs(data);});},[]);
+  const refresh=async()=>{setBusy(true);setMsg('');try{const {data,error}=await supabase.functions.invoke('sync-calendar',{body:{}});if(error)throw error;setMsg('更新しました（'+(data&&data.total!=null?data.total:'-')+'件）');load();}catch(e){setMsg('更新できませんでした');}setBusy(false);};
+  const cname=id=>{const c=cs.find(x=>x.id===id);return c?c.name:'';};
+  const link=async(v)=>{const cid=pick[v.id];if(!cid)return;const r=await supabase.from('visits').update({customer_id:cid,matched_by:'manual'}).eq('id',v.id);if(r.error){setMsg('紐づけできませんでした');return;}const al=(v.title||'').trim();if(al)await supabase.from('customer_aliases').upsert({alias:al,customer_id:cid},{onConflict:'alias'});setMsg('紐づけました');load();};
+  const fmt=v=>{const s=new Date(v.start_at);const w='日月火水木金土'[s.getDay()];const base=(s.getMonth()+1)+'/'+s.getDate()+'('+w+')';return v.all_day?base+' 終日':base+' '+String(s.getHours()).padStart(2,'0')+':'+String(s.getMinutes()).padStart(2,'0');};
+  const lim=new Date();lim.setHours(0,0,0,0);lim.setDate(lim.getDate()+2);
+  const near=vs.filter(v=>new Date(v.start_at)<lim);
+  const unl=vs.filter(v=>!v.customer_id);
+  return (
+    <div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:'1px solid '+C.border,marginBottom:20}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+        <div style={{fontSize:15,fontWeight:700}}>📅 今日・明日の訪問</div>
+        <div style={{display:'flex',alignItems:'center',gap:10}}>
+          {msg&&<span style={{fontSize:12,color:C.textSub}}>{msg}</span>}
+          <button onClick={refresh} disabled={busy} style={{padding:'6px 12px',borderRadius:8,border:'1px solid '+C.border,background:C.surface,cursor:'pointer',fontSize:12}}>{busy?'更新中…':'いま更新'}</button>
+        </div>
+      </div>
+      {near.length===0&&<div style={{fontSize:13,color:C.textMuted,marginTop:10}}>今日・明日の訪問予定はありません</div>}
+      {near.map(v=>(
+        <div key={v.id} style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
+          <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{fmt(v)}</span>
+          <span style={{fontSize:13}}>{v.title}</span>
+          {v.customer_id?<span style={{fontSize:12,color:'#16a34a'}}>→ {cname(v.customer_id)}</span>:<span style={{fontSize:12,color:'#d97706'}}>未紐づけ</span>}
+          {v.location&&<span style={{fontSize:12,color:C.textMuted}}>📍{v.location}</span>}
+        </div>
+      ))}
+      <div style={{marginTop:10}}>
+        <button onClick={()=>setOpen(!open)} style={{border:'none',background:'none',cursor:'pointer',fontSize:12,color:unl.length?'#d97706':C.textMuted,padding:0}}>{open?'▼':'▶'} 未紐づけの予定 {unl.length}件</button>
+      </div>
+      {open&&unl.map(v=>{
+        const kw=(qs[v.id]||'').trim();
+        const opts=cs.filter(c=>!kw||(c.name||'').includes(kw)).slice(0,50);
+        return (
+          <div key={v.id} style={{display:'flex',gap:8,alignItems:'center',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
+            <span style={{fontSize:12,minWidth:110}}>{fmt(v)}</span>
+            <span style={{fontSize:13,flex:'1 1 160px'}}>{v.title}</span>
+            <input placeholder="顧客名で絞り込み" value={qs[v.id]||''} onChange={e=>setQs({...qs,[v.id]:e.target.value})} style={{padding:'4px 8px',fontSize:12,border:'1px solid '+C.border,borderRadius:6,width:130}}/>
+            <select value={pick[v.id]||''} onChange={e=>setPick({...pick,[v.id]:e.target.value})} style={{padding:'4px 6px',fontSize:12,maxWidth:200}}>
+              <option value="">顧客を選ぶ</option>
+              {opts.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <button onClick={()=>link(v)} disabled={!pick[v.id]} style={{padding:'4px 10px',fontSize:12,borderRadius:6,border:'1px solid '+C.border,background:C.surface,cursor:'pointer'}}>紐づける</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
   useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
@@ -2673,6 +2731,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
       </div>
 
       <DashProgress pj={pj} setPage={setPage} user={user}/>
+      <DashVisits/>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
         <div>
