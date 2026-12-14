@@ -2438,6 +2438,8 @@ function DashProgress({pj,setPage,user}){
   const mLabel=m=>Number(m.slice(0,4))+'年'+Number(m.slice(5,7))+'月';
   const [sales,setSales]=useState([]);
   const [tgAll,setTgAll]=useState([]);
+  const [qdocs,setQdocs]=useState([]);
+  useEffect(()=>{supabase.from('documents').select('project_id,created_at').not('project_id','is',null).then(({data})=>{if(data)setQdocs(data);});},[]);
   useEffect(()=>{supabase.from('sales').select('sale_date,amount,department').then(({data})=>{if(data)setSales(data);});supabase.from('monthly_targets').select('month,target_amount').then(({data})=>{if(data)setTgAll(data);});},[]);
   const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
   const who=user?(user.user_metadata?.display_name||user.email||''):'';
@@ -2452,7 +2454,13 @@ function DashProgress({pj,setPage,user}){
   const working=pj.filter(r=>DASH_WORKING.includes(r.status)).length;
   const done=pj.filter(r=>r.status==='完了').length;
   const dueMon=live.filter(r=>String(r.delivery_date||'').slice(0,7)===ym);
-  const dueAmt=dueMon.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  // 見込み金額＝その月に見積書を出した案件のうち、受注済みのものの金額の合計（キャンセル除く）
+  const WON_ST=['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了'];
+  const qFirst={};
+  qdocs.forEach(d=>{const t=d.created_at?new Date(d.created_at):null;if(!t||isNaN(t))return;const m=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');if(!qFirst[d.project_id]||m<qFirst[d.project_id])qFirst[d.project_id]=m;});
+  const qMon=r=>qFirst[r.id]||String(r.inquiry_date||'').slice(0,7);
+  const wonMon=pj.filter(r=>WON_ST.includes(r.status)&&qMon(r)===ym);
+  const dueAmt=wonMon.reduce((a,r)=>a+(Number(r.amount)||0),0);
   const autoFc=dueAmt;
   // 月別の売上（sales の売上日の月で集計）
   const byM={};
@@ -2517,14 +2525,14 @@ function DashProgress({pj,setPage,user}){
       </div>
       <div style={card}>
         <div style={lb}>{Number(ym.slice(5,7))+'月の売上目標'}</div>
-        {tg&&tg.target_amount!=null?<div><span style={{...big,fontSize:22}}>{yen(tg.target_amount)}</span><span style={unit}>円</span></div>:<div style={{fontSize:13,color:C.textMuted,fontWeight:700}}>未設定</div>}
-        <div style={sm}>{'売上実績 ¥'+yen(salesYm)+(tg&&tg.target_amount?'（達成率 '+Math.round(salesYm/tg.target_amount*100)+'%）':'')}</div>
+        {tg&&tg.target_amount!=null?<div style={{display:'flex',alignItems:'baseline',flexWrap:'wrap',gap:'0 6px'}}><span style={{...big,fontSize:22}}>{'¥'+yen(salesYm)}</span><span style={{...unit,fontSize:14,fontWeight:800}}>{'/ '+yen(tg.target_amount)+'円'}</span><span style={{...unit,fontWeight:800,color:salesYm>=tg.target_amount?C.green:C.navy}}>{'（達成率 '+Math.round(salesYm/tg.target_amount*100)+'%）'}</span></div>:<div style={{fontSize:13,color:C.textMuted,fontWeight:700}}>未設定</div>}
+        <div style={sm}>{tg&&tg.target_amount?'売上実績 ／ 目標':'売上実績 ¥'+yen(salesYm)}</div>
         {edit==='target_amount'?editBox('target_amount'):<div style={{marginTop:4}}><span style={lnk} onClick={()=>{setVal(tg&&tg.target_amount!=null?String(tg.target_amount):'');setEdit('target_amount');}}>{tg&&tg.target_amount!=null?'変更':'目標を入れる'}</span></div>}
       </div>
       <div style={card}>
         <div style={lb}>見込み金額</div>
         <div><span style={{...big,fontSize:22}}>{yen(fc)}</span><span style={unit}>円</span></div>
-        <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'納品予定日がこの月の案件の金額の合計（キャンセル除く）'}</div>
+        <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'この月に見積書を出した案件のうち、受注したものの金額の合計（'+wonMon.length+'件）'}</div>
         {edit==='forecast_override'?editBox('forecast_override'):<div style={{marginTop:4,display:'flex',gap:10}}><span style={lnk} onClick={()=>{setVal(hasOv?String(tg.forecast_override):'');setEdit('forecast_override');}}>手で入れる</span>{hasOv&&<span style={lnk} onClick={()=>{setVal('');save('forecast_override');}}>自動に戻す</span>}</div>}
       </div>
     </div>
@@ -7037,7 +7045,7 @@ function ProjectsPage({user}){
   const [cancelFor,setCancelFor]=useState(null);const [cReason,setCReason]=useState('');const [cOther,setCOther]=useState('');
   const setStatus=async(r,st)=>{
     if(st==='キャンセル'&&r.status!=='キャンセル'){setCReason('');setCOther('');setCancelFor(r);return;}
-    if(st==='受注'&&r.status==='見積作成済み'&&!window.confirm((r.customer_name||'')+'「'+(r.summary||'')+'」を「受注」にしますか？'))return;
+    if(st==='受注'&&(r.status==='見積作成済み'||r.status==='返答待ち')&&!window.confirm((r.customer_name||'')+'「'+(r.summary||'')+'」を「受注」にしますか？'))return;
     const {error}=await supabase.from('projects').update({status:st}).eq('id',r.id);
     if(error){setErr('ステータス更新エラー: '+error.message);return;}
     logAct(r.id,st==='受注'?'受注':'ステータス変更',(r.status||'')+' → '+st);
@@ -7156,7 +7164,7 @@ function ProjectsPage({user}){
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
-                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{r.status==='見積作成済み'&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
+                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{(r.status==='見積作成済み'||r.status==='返答待ち')&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button>{quoteMap[r.id]>0&&<div><ProjectQuoteMailButton project={r}/></div>}</td>
               </tr>);
             })}
