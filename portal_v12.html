@@ -6706,7 +6706,8 @@ function ProjectsPage({user}){
   const [saving,setSaving]=useState(false);
   const DEPTS=['テント部','鉄工部','イベント部'];
   const [dept,setDept]=useState('合計');
-  const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:''};
+  const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
+  const mapUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);
   const [f,setF]=useState(blank);
   const [newCust,setNewCust]=useState(true);
   const [logs,setLogs]=useState([]);
@@ -6770,6 +6771,8 @@ function ProjectsPage({user}){
       cost:parseInt(f.cost,10)||0,
       hq_staff:f.hq_staff||null,
       notes:f.notes.trim()||null,
+      delivery_date:f.delivery_date||null,
+      address:(f.address||'').trim()||null,
     };
     if(editId){
       const {data,error}=await supabase.from('projects').update(base).eq('id',editId).select().single();
@@ -6790,7 +6793,7 @@ function ProjectsPage({user}){
   };
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
@@ -6905,7 +6908,7 @@ function ProjectsPage({user}){
                 <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap'}}>{r.number}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.department||'テント部'}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
-                <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}</td>
+                <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>}</div>}</td>
                 <td style={{...td,minWidth:200}}>{r.priority&&r.priority!=='通常'&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:PRI_COLOR[r.priority]||C.textSub,borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.priority}</span>}{r.summary}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.amount)}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
@@ -6950,6 +6953,10 @@ function ProjectsPage({user}){
                 </div>}
               </div>}
               <div><label style={lbl}>案件概要 *</label><input style={inp} value={f.summary} onChange={e=>setF({...f,summary:e.target.value})} placeholder="例：〇〇店 テント張替"/></div>
+              <div style={{display:'grid',gridTemplateColumns:'160px 1fr',gap:12,alignItems:'end'}}>
+                <div><label style={lbl}>納品予定日</label><input type="date" style={inp} value={f.delivery_date||''} onChange={e=>setF({...f,delivery_date:e.target.value})}/></div>
+                <div><label style={lbl}>住所（現場・納品先）{(f.address||'').trim()&&<a href={mapUrl(f.address.trim())} target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:C.blue,fontWeight:700,marginLeft:8}}>地図を開く</a>}</label><input style={inp} value={f.address||''} onChange={e=>setF({...f,address:e.target.value})} placeholder="例：沖縄県中頭郡北谷町砂辺…"/></div>
+              </div>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,alignItems:'end'}}>
                 <div><label style={lbl}>担当営業</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
                 {(f.priority!=='通常'||showPri)?<div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>:<div style={{paddingBottom:12}}><span onClick={()=>setShowPri(true)} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>＋ 優先度を設定（いまは通常）</span></div>}
