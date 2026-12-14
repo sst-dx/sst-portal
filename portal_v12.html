@@ -5784,6 +5784,94 @@ function LoginPage({onLogin}){
 }
 
 // ===== 発行履歴 詳細モーダル =====
+// 段階4：見積書メール送信（Gmail の作成画面を開くだけ。送信は本人が押す）
+// ▼ 件名・本文はここで直せます。{顧客名} {担当者名} {案件名} は自動で入ります。
+const QUOTE_MAIL_SUBJECT='【砂辺松福テント】お見積書のご送付';
+const QUOTE_MAIL_BODY='{顧客名} 様\n\nお世話になっております。砂辺松福テントの{担当者名}です。\nお見積書をお送りいたします。ご確認のほど、よろしくお願いいたします。';
+// ▲ ここまで
+function fillQuoteMail(t,v){return String(t).split('{顧客名}').join(v.customer||'').split('{担当者名}').join(v.staff||'').split('{案件名}').join(v.project||'');}
+function QuoteMailDialog({doc,projectId,onClose}){
+  const nz=s=>String(s||'').replace(/[\s　]/g,'');
+  const pid=projectId||doc.project_id||null;
+  const [ready,setReady]=useState(false);
+  const [staff,setStaff]=useState('');
+  const [cust,setCust]=useState(null);
+  const [pj,setPj]=useState(null);
+  const [to,setTo]=useState('');
+  const [err,setErr]=useState('');
+  useEffect(()=>{(async()=>{
+    try{const {data:u}=await supabase.auth.getUser();const us=u&&u.user;setStaff(us?(us.user_metadata?.display_name||us.email||''):'');}catch(e){}
+    let p=null;if(pid){const r=await supabase.from('projects').select('id,number,summary,customer_id,customer_name').eq('id',pid).maybeSingle();p=r.data||null;}
+    setPj(p);
+    let c=null;
+    if(p&&p.customer_id){const r=await supabase.from('customers').select('id,name,email').eq('id',p.customer_id).maybeSingle();c=r.data||null;}
+    if(!c){const nm=stripHonorific(doc.customer_name||(p&&p.customer_name)||'');if(nm){const r=await supabase.from('customers').select('id,name,email');c=(r.data||[]).find(x=>nz(x.name)===nz(nm))||null;}}
+    setCust(c);setTo((c&&c.email)||'');setReady(true);
+  })();},[]);
+  const custName=stripHonorific((cust&&cust.name)||doc.customer_name||(pj&&pj.customer_name)||'');
+  const projName=doc.project_name||(pj&&pj.summary)||'';
+  const v={customer:custName,staff,project:projName};
+  const subject=fillQuoteMail(QUOTE_MAIL_SUBJECT,v);
+  const body=fillQuoteMail(QUOTE_MAIL_BODY,v);
+  const openGmail=()=>{
+    const addr=to.trim();
+    if(!addr){setErr('宛先のメールアドレスを入れてください');return;}
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)){setErr('メールアドレスの形が正しくないようです');return;}
+    const saveIt=!!(cust&&addr!==(cust.email||'')&&window.confirm('このアドレスを、顧客「'+cust.name+'」のメールアドレスとして保存しますか？'+(cust.email?'\n（今のアドレス：'+cust.email+'）':'')));
+    const url='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(addr)+'&su='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+    window.open(url,'_blank','noopener');
+    if(saveIt)supabase.from('customers').update({email:addr}).eq('id',cust.id).then(()=>{},()=>{});
+    if(pid)supabase.from('project_logs').insert({project_id:pid,actor:staff,action:'メールを開いた',detail:'見積書送信ボタン（宛先：'+addr+'）'+(doc.project_name?'　'+doc.project_name:'')}).then(()=>{},()=>{});
+    onClose();
+  };
+  const lb={fontSize:12,fontWeight:700,color:C.textSub,marginBottom:4};
+  const box={padding:'8px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:13,background:'#f8fafd',whiteSpace:'pre-wrap',lineHeight:1.6};
+  return(<div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,0.35)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:1100}}>
+    <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:12,padding:'20px 22px',width:480,maxWidth:'94vw',maxHeight:'90vh',overflow:'auto',boxShadow:'0 10px 30px rgba(0,0,0,0.2)'}}>
+      <div style={{fontSize:15,fontWeight:800,color:C.navy,marginBottom:12}}>✉ 見積書送信</div>
+      {!ready?<div style={{fontSize:12,color:C.textMuted}}>読み込み中…</div>:<div style={{display:'flex',flexDirection:'column',gap:10}}>
+        <div><div style={lb}>宛先{cust&&cust.email?'（顧客管理のアドレス）':''}</div>
+          <input value={to} onChange={e=>{setTo(e.target.value);setErr('');}} placeholder="example@company.co.jp" style={{width:'100%',boxSizing:'border-box',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14}}/>
+          {!(cust&&cust.email)&&<div style={{fontSize:11,color:C.amber,marginTop:4}}>{cust?'顧客「'+cust.name+'」にメールアドレスが登録されていません。ここに入れてください。':'顧客管理に該当する顧客が見つかりません。宛先を入れてください。'}</div>}
+        </div>
+        <div><div style={lb}>件名</div><div style={box}>{subject}</div></div>
+        <div><div style={lb}>本文</div><div style={box}>{body}</div></div>
+        <div style={{fontSize:11,color:C.textMuted}}>PDFは自動では付きません。Gmailが開いたら、PDFをドラッグして添付してください。</div>
+        {err&&<div style={{fontSize:12,color:C.red}}>{err}</div>}
+        <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+          {doc.pdf_url?<a href={doc.pdf_url} target="_blank" rel="noopener noreferrer" style={{padding:'7px 14px',border:'1px solid '+C.blue,borderRadius:8,fontSize:13,fontWeight:700,color:C.blue,textDecoration:'none'}}>📄 PDFを開く</a>:<span style={{fontSize:11,color:C.textMuted}}>この見積書にはPDFが保存されていません（見積履歴の「PDFを見る」から保存できます）</span>}
+          <button onClick={onClose} style={{padding:'7px 14px',background:'#fff',color:C.textSub,border:'1px solid '+C.border,borderRadius:8,fontSize:13,cursor:'pointer'}}>やめる</button>
+          <button onClick={openGmail} style={{padding:'7px 16px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>Gmailで開く</button>
+        </div>
+      </div>}
+    </div>
+  </div>);
+}
+function QuoteMailButton({doc,projectId,label,style}){
+  const [open,setOpen]=useState(false);
+  return(<>
+    <button onClick={e=>{e.stopPropagation();setOpen(true);}} style={style||{padding:'8px 16px',border:'1.5px solid #7c3aed',borderRadius:7,background:'#f5f3ff',color:'#7c3aed',fontSize:13,fontWeight:700,cursor:'pointer'}}>{label||'✉ 見積書送信'}</button>
+    {open&&<QuoteMailDialog doc={doc} projectId={projectId} onClose={()=>setOpen(false)}/>}
+  </>);
+}
+function ProjectQuoteMailButton({project}){
+  const [doc,setDoc]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const go=async e=>{
+    e.stopPropagation();setBusy(true);
+    const {data}=await supabase.from('documents').select('id,created_at,customer_name,project_name,pdf_url,project_id').eq('project_id',project.id).order('created_at',{ascending:false});
+    setBusy(false);
+    const list=data||[];
+    const d=(project.main_doc_id&&list.find(x=>x.id===project.main_doc_id))||list[0];
+    if(!d){alert('この案件には見積書が紐づいていません');return;}
+    setDoc(d);
+  };
+  return(<>
+    <button onClick={go} disabled={busy} title="見積書をメールで送る（Gmailが開きます）" style={{marginTop:4,padding:'2px 8px',border:'1px solid #7c3aed',background:'#f5f3ff',color:'#7c3aed',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer',whiteSpace:'nowrap'}}>{busy?'…':'✉ 見積送信'}</button>
+    {doc&&<QuoteMailDialog doc={doc} projectId={project.id} onClose={()=>setDoc(null)}/>}
+  </>);
+}
+
 function DocDetailModal({doc, onClose, onSaved, onEdit}){
   const [editCustomer, setEditCustomer] = useState(doc.customer_name||'');
   const [editProject, setEditProject] = useState(doc.project_name||'');
@@ -5970,6 +6058,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
               📄 PDF開く
             </a>
           )}
+          {!['invoice','lease_invoice'].includes(doc.doc_type)&&<QuoteMailButton doc={doc}/>}
           {onEdit&&['estimate','invoice','lease_estimate','lease_invoice'].includes(doc.doc_type)&&(
             <button onClick={()=>{onClose();onEdit(doc);}}
               style={{padding:'8px 20px',border:'1.5px solid #1e7a3d',borderRadius:7,background:'#e8f5ee',color:'#1e7a3d',fontSize:13,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',gap:5}}>
@@ -6771,6 +6860,7 @@ function QuotesModal({project,user,onClose,onChange}){
               <div style={{flex:1,minWidth:160,fontSize:12,color:C.textSub}}><div style={{fontWeight:700,color:C.navy}}>{d.project_name||d.customer_name||'（名称なし）'}</div>{dateOf(d)}{d.created_by_name?'　'+d.created_by_name:''}</div>
               <div style={{fontSize:15,fontWeight:800,color:C.navy,whiteSpace:'nowrap'}}>{yen(d.total_amount)}</div>
               {d.pdf_url&&<a href={d.pdf_url} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:C.blue,textDecoration:'none'}}>PDFを開く</a>}
+              <QuoteMailButton doc={d} projectId={project.id} label="✉ 送信" style={{padding:'2px 10px',border:'1px solid #7c3aed',background:'#f5f3ff',color:'#7c3aed',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}/>
               <button onClick={()=>unlink(d)} style={{border:'none',background:'none',fontSize:12,color:C.red,cursor:'pointer',opacity:.8}}>外す</button>
             </div>);})}
           {ad&&<div style={{textAlign:'right',fontSize:12,color:C.textSub,marginTop:4}}>案件の見積金額：<b style={{color:C.navy,fontSize:14}}>{yen(ad.total_amount)}</b></div>}
@@ -7029,7 +7119,7 @@ function ProjectsPage({user}){
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
                 <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{r.status==='見積作成済み'&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
-                <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button></td>
+                <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button>{quoteMap[r.id]>0&&<div><ProjectQuoteMailButton project={r}/></div>}</td>
               </tr>);
             })}
           </tbody>
