@@ -14,6 +14,7 @@
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;900&display=swap');
 *{box-sizing:border-box;margin:0;padding:0;}
+@media(max-width:1600px){.nav-ico{display:none}}
 :root{
   --navy:#0f2a5c;
   --navy-dark:#091d42;
@@ -1857,7 +1858,7 @@ function NavBar({page,setPage,user,onLogout}){
   return(
     <div style={{
       background:`linear-gradient(90deg, ${C.navyDark} 0%, ${C.navy} 100%)`,
-      height:54,display:'flex',alignItems:'center',padding:'0 20px',gap:4,
+      minHeight:54,display:'flex',alignItems:'center',padding:'0 20px',gap:4,
       position:'sticky',top:0,zIndex:200,
       boxShadow:'0 2px 12px rgba(9,29,66,0.25)',
     }}>
@@ -1866,7 +1867,7 @@ function NavBar({page,setPage,user,onLogout}){
         <SSTLogo/>
       </div>
 
-      <div style={{display:'flex',gap:0,flex:1}}>
+      <div style={{display:'flex',gap:0,flex:1,flexWrap:'wrap',minWidth:0}}>
         {items.map(i=>{
           if(i.dropdown){
             const isActive=isTentActive;
@@ -1878,7 +1879,7 @@ function NavBar({page,setPage,user,onLogout}){
                   border:'none',
                   borderBottom:isActive?'2px solid #fff':'2px solid transparent',
                   borderRadius:0,
-                  padding:'0 14px',
+                  padding:'0 clamp(6px,0.8vw,14px)',
                   height:54,
                   fontSize:12,fontWeight:isActive?700:400,cursor:'pointer',
                   display:'flex',alignItems:'center',gap:5,
@@ -1887,7 +1888,7 @@ function NavBar({page,setPage,user,onLogout}){
                 }}
                 onMouseOver={e=>{if(!isActive)e.currentTarget.style.color='rgba(255,255,255,0.85)';}}
                 onMouseOut={e=>{if(!isActive&&!tentOpen)e.currentTarget.style.color='rgba(255,255,255,0.58)';}}>
-                  <span style={{opacity:isActive?1:0.7}}>{i.icon}</span>
+                  <span className="nav-ico" style={{opacity:isActive?1:0.7}}>{i.icon}</span>
                   {i.label}
                   <span style={{fontSize:9,marginLeft:2,opacity:0.8}}>{tentOpen?'▲':'▼'}</span>
                 </button>
@@ -1925,7 +1926,7 @@ function NavBar({page,setPage,user,onLogout}){
             border:'none',
             borderBottom:page===i.key?'2px solid #fff':'2px solid transparent',
             borderRadius:0,
-            padding:'0 14px',
+            padding:'0 clamp(6px,0.8vw,14px)',
             height:54,
             fontSize:12,fontWeight:page===i.key?700:400,cursor:'pointer',
             display:'flex',alignItems:'center',gap:5,
@@ -1934,7 +1935,7 @@ function NavBar({page,setPage,user,onLogout}){
           }}
           onMouseOver={e=>{if(page!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.85)';}}
           onMouseOut={e=>{if(page!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.58)';}}>
-            <span style={{opacity:page===i.key?1:0.7}}>{i.icon}</span>
+            <span className="nav-ico" style={{opacity:page===i.key?1:0.7}}>{i.icon}</span>
             {i.label}
             {i.badge&&<span style={{
               background:i.badgeColor,color:'#fff',fontSize:8,
