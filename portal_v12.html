@@ -2431,8 +2431,14 @@ const CANCEL_REASONS=['他社に決まった','予算・金額が合わない','
 const DASH_WORKING=['対応中','見積作成済み','現場確認予定','返答待ち'];
 function DashProgress({pj,setPage,user}){
   const now=new Date();
-  const ym=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-  const today=ym+'-'+String(now.getDate()).padStart(2,'0');
+  const curYm=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  const today=curYm+'-'+String(now.getDate()).padStart(2,'0');
+  const [ym,setYm]=useState(curYm);
+  const shiftYm=k=>{const d=new Date(Number(ym.slice(0,4)),Number(ym.slice(5,7))-1+k,1);setYm(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'));};
+  const mLabel=m=>Number(m.slice(0,4))+'年'+Number(m.slice(5,7))+'月';
+  const [sales,setSales]=useState([]);
+  const [tgAll,setTgAll]=useState([]);
+  useEffect(()=>{supabase.from('sales').select('sale_date,amount,department').then(({data})=>{if(data)setSales(data);});supabase.from('monthly_targets').select('month,target_amount').then(({data})=>{if(data)setTgAll(data);});},[]);
   const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
   const who=user?(user.user_metadata?.display_name||user.email||''):'';
   const [tg,setTg]=useState(null);
@@ -2447,7 +2453,15 @@ function DashProgress({pj,setPage,user}){
   const done=pj.filter(r=>r.status==='完了').length;
   const dueMon=live.filter(r=>String(r.delivery_date||'').slice(0,7)===ym);
   const dueAmt=dueMon.reduce((a,r)=>a+(Number(r.amount)||0),0);
-  const autoFc=live.filter(r=>String(r.inquiry_date||'').slice(0,7)===ym).reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const autoFc=dueAmt;
+  // 月別の売上（sales の売上日の月で集計）
+  const byM={};
+  sales.forEach(x=>{const m=String(x.sale_date||'').slice(0,7);if(!m)return;const o=byM[m]||(byM[m]={tent:0,iron:0,other:0});const a=Number(x.amount)||0;if(x.department==='テント')o.tent+=a;else if(x.department==='鉄工')o.iron+=a;else o.other+=a;});
+  const tgMap={};tgAll.forEach(x=>{tgMap[x.month]=x.target_amount;});
+  const months=Array.from(new Set([...Object.keys(byM),...Object.keys(tgMap).filter(m=>m<=curYm)])).sort().reverse();
+  const mTot=m=>{const o=byM[m];return o?o.tent+o.iron+o.other:0;};
+  const maxTot=Math.max(1,...months.map(mTot));
+  const salesYm=mTot(ym);
   const hasOv=tg&&tg.forecast_override!=null;
   const fc=hasOv?Number(tg.forecast_override):autoFc;
   const save=async(field)=>{
@@ -2458,6 +2472,7 @@ function DashProgress({pj,setPage,user}){
     const {data,error}=await supabase.from('monthly_targets').upsert(row,{onConflict:'month'}).select().single();
     if(error){setMsg('保存できませんでした: '+error.message);return;}
     setMsg('');setTg(data);setEdit('');
+    setTgAll(p=>[...p.filter(x=>x.month!==ym),{month:ym,target_amount:data.target_amount}]);
   };
   const openPj=r=>{try{window.__pjStatus='';window.__pjMonth='';window.__pjOpen=r.id;}catch(e){}setPage('projects');};
   const goSt=st=>{try{window.__pjMonth='';window.__pjStatus=st;}catch(e){}setPage('projects');};
@@ -2479,10 +2494,17 @@ function DashProgress({pj,setPage,user}){
   top=top.slice(0,5);
   const md=d=>d?Number(d.slice(5,7))+'/'+Number(d.slice(8,10)):'';
   const SORTS=[['new','新着順'],['due','納品予定日の順'],['amt','金額順']];
+  const mBtn={padding:'4px 12px',borderRadius:14,fontSize:12,fontWeight:700,cursor:'pointer',border:'1px solid '+C.border,background:'#fff',color:C.textSub};
   return(<div style={{marginBottom:24}}>
+    <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
+      <button onClick={()=>shiftYm(-1)} style={mBtn}>◀ 前の月</button>
+      <b style={{fontSize:15,color:C.navy,minWidth:110,textAlign:'center'}}>{mLabel(ym)}</b>
+      <button onClick={()=>shiftYm(1)} style={mBtn}>次の月 ▶</button>
+      {ym!==curYm&&<button onClick={()=>setYm(curYm)} style={{...mBtn,color:C.blue}}>今月に戻る</button>}
+    </div>
     <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:14,marginBottom:14}}>
       <div style={{...card,cursor:'pointer'}} onClick={()=>{try{window.__pjMonth=ym;window.__pjStatus='未対応';}catch(e){}setPage('projects');}} title="クリックで案件管理を開く">
-        <div style={lb}>今月の未対応</div><div><span style={big}>{unMon}</span><span style={unit}>件</span></div><div style={sm}>問い合わせ日が今月の案件</div>
+        <div style={lb}>{ym===curYm?'今月の未対応':mLabel(ym)+'の未対応'}</div><div><span style={big}>{unMon}</span><span style={unit}>件</span></div><div style={sm}>問い合わせ日がこの月の案件</div>
       </div>
       <div style={{...card,cursor:'pointer'}} onClick={()=>goSt('対応中')} title="クリックで案件管理を開く">
         <div style={lb}>対応中</div><div><span style={big}>{working}</span><span style={unit}>件</span></div><div style={sm}>対応中・見積・現場確認・返答待ち</div>
@@ -2494,18 +2516,34 @@ function DashProgress({pj,setPage,user}){
         <div style={lb}>月内に納品予定</div><div><span style={big}>{dueMon.length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(dueAmt)}</div>
       </div>
       <div style={card}>
-        <div style={lb}>{(now.getMonth()+1)+'月の売上目標'}</div>
+        <div style={lb}>{Number(ym.slice(5,7))+'月の売上目標'}</div>
         {tg&&tg.target_amount!=null?<div><span style={{...big,fontSize:22}}>{yen(tg.target_amount)}</span><span style={unit}>円</span></div>:<div style={{fontSize:13,color:C.textMuted,fontWeight:700}}>未設定</div>}
+        <div style={sm}>{'売上実績 ¥'+yen(salesYm)+(tg&&tg.target_amount?'（達成率 '+Math.round(salesYm/tg.target_amount*100)+'%）':'')}</div>
         {edit==='target_amount'?editBox('target_amount'):<div style={{marginTop:4}}><span style={lnk} onClick={()=>{setVal(tg&&tg.target_amount!=null?String(tg.target_amount):'');setEdit('target_amount');}}>{tg&&tg.target_amount!=null?'変更':'目標を入れる'}</span></div>}
       </div>
       <div style={card}>
         <div style={lb}>見込み金額</div>
         <div><span style={{...big,fontSize:22}}>{yen(fc)}</span><span style={unit}>円</span></div>
-        <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'今月の案件の見積金額の合計（キャンセル除く）'}</div>
+        <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'納品予定日がこの月の案件の金額の合計（キャンセル除く）'}</div>
         {edit==='forecast_override'?editBox('forecast_override'):<div style={{marginTop:4,display:'flex',gap:10}}><span style={lnk} onClick={()=>{setVal(hasOv?String(tg.forecast_override):'');setEdit('forecast_override');}}>手で入れる</span>{hasOv&&<span style={lnk} onClick={()=>{setVal('');save('forecast_override');}}>自動に戻す</span>}</div>}
       </div>
     </div>
     {msg&&<div style={{fontSize:12,color:C.red,marginBottom:8}}>{msg}</div>}
+    <div style={{...card,marginBottom:14}}>
+      <div style={{fontSize:13,fontWeight:800,color:C.navy,marginBottom:4}}>月別の売上</div>
+      <div style={{fontSize:11,color:C.textMuted,marginBottom:8}}>売上伝票の売上日の月で集計（取り込み済みの伝票のみ）。行をクリックするとその月に切り替わります。</div>
+      {months.length===0&&<div style={{fontSize:12,color:C.textMuted,padding:'6px 0'}}>売上データがまだありません。</div>}
+      {months.length>0&&<div style={{display:'flex',fontSize:11,color:C.textMuted,padding:'4px',gap:12}}><span style={{width:90}}>月</span><span style={{width:100,textAlign:'right'}}>テント</span><span style={{width:100,textAlign:'right'}}>鉄工</span><span style={{width:110,textAlign:'right'}}>合計</span><span style={{width:110,textAlign:'right'}}>目標</span><span style={{width:60,textAlign:'right'}}>達成率</span><span style={{flex:1}}></span></div>}
+      {months.map(m=>{const o=byM[m]||{tent:0,iron:0,other:0};const t=mTot(m);const g=tgMap[m];return(<div key={m} onClick={()=>setYm(m)} title="クリックでこの月に切り替え" style={{display:'flex',alignItems:'center',gap:12,padding:'6px 4px',borderTop:'1px solid '+C.border,cursor:'pointer',fontSize:13,background:m===ym?'#eef3fb':'transparent'}}>
+        <b style={{width:90,color:C.navy}}>{mLabel(m)}</b>
+        <span style={{width:100,textAlign:'right'}}>{yen(o.tent)}</span>
+        <span style={{width:100,textAlign:'right'}}>{yen(o.iron)}</span>
+        <b style={{width:110,textAlign:'right',color:C.navy}}>{'¥'+yen(t)}</b>
+        <span style={{width:110,textAlign:'right',color:C.textSub}}>{g!=null?'¥'+yen(g):'—'}</span>
+        <span style={{width:60,textAlign:'right',color:C.textSub}}>{g?Math.round(t/g*100)+'%':'—'}</span>
+        <span style={{flex:1,minWidth:60}}><span style={{display:'block',height:8,borderRadius:4,background:C.blue,width:Math.round(t/maxTot*100)+'%'}}></span></span>
+      </div>);})}
+    </div>
     <div style={card}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:8}}>
         <div style={{fontSize:13,fontWeight:800,color:C.navy}}>案件（上位5件）</div>
