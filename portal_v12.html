@@ -7516,6 +7516,7 @@ function MemoCards({notes}){
     </div>))}
   </div>);
 }
+function memoBuild(m){if(!m)return '';const t=(m.title||'').trim().replace(/ \/ /g,' ／ ');const b=(m.body||'').trim();if(!t&&!b)return '';const st=(m.staff||'').trim().replace(/\s+/g,'');const rc=(m.recv||'').trim().replace(/\s+/g,'');return '【伝言メモ】'+(m.date||'')+' '+(t||'（件名なし）')+(st?' 担当:'+st:'')+(rc?' 受付:'+rc:'')+(b?' / '+b:'');}
 function memoPreview(notes){const L=memoParse(notes);if(!L.length)return '';const x=L[0];return x.raw?x.body.split('\n')[0]:(x.date.slice(5)+' '+x.title+(L.length>1?'（ほか'+(L.length-1)+'件）':''));}
 function CustomersPage({user}){
   const [rows,setRows]=useState([]);
@@ -7531,7 +7532,9 @@ function CustomersPage({user}){
   const [fileMap,setFileMap]=useState({});
   const loadFileCounts=()=>{supabase.from('project_files').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setFileMap(m);});};
   useEffect(()=>{loadFileCounts();},[]);
-  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社'};
+  const mWho=user?(user.user_metadata?.display_name||user.email||''):'';
+  const newMemo=()=>({date:new Date(Date.now()+9*3600000).toISOString().slice(0,10),title:'',staff:'',recv:mWho,body:''});
+  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社',memo:null};
   const [f,setF]=useState(blank);
   const [baseF,setBaseF]=useState('合計');
   const [sortK,setSortK]=useState('last');
@@ -7569,14 +7572,14 @@ function CustomersPage({user}){
     if(!b.data||b.data.length===0){alert('削除できませんでした（権限がありません）。');load();return;}
     load();
   };
-  const openNew=()=>{setF({...blank,base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
-  const openEdit=r=>{setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',address:r.address||'',notes:r.notes||''});setEditId(r.id);setShow(true);};
+  const openNew=()=>{setF({...blank,memo:newMemo(),base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
+  const openEdit=r=>{setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
   const save=async()=>{
     if(!f.name.trim()){alert('顧客名を入力してください');return;}
     const nm=f.name.trim();
     if(rows.some(r=>r.name===nm&&r.id!==editId)){alert('同じ名前の顧客がすでに登録されています');return;}
     setSaving(true);
-    const base={base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,address:f.address.trim()||null,notes:f.notes.trim()||null};
+    const base={base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,address:f.address.trim()||null,notes:[f.notes.trim(),memoBuild(f.memo)].filter(Boolean).join('\n')||null};
     if(editId){
       const old=rows.find(x=>x.id===editId);
       const {data,error}=await supabase.from('customers').update(base).eq('id',editId).select().single();
@@ -7607,13 +7610,13 @@ function CustomersPage({user}){
           <div style={{fontSize:22,fontWeight:800,color:C.navy}}>👥 顧客管理</div>
           <div style={{fontSize:12,color:C.textSub,marginTop:2}}>顧客の登録・編集と一覧。案件管理の顧客名はここから選べます</div>
         </div>
-        <button onClick={openNew} style={{padding:'10px 20px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>＋ 新規顧客登録</button>
       </div>
 
       <div style={{display:'flex',gap:6,marginBottom:10}}>
         {['合計','本社','屋宜原'].map(b=>(<button key={b} onClick={()=>setBaseF(b)} style={{padding:'7px 16px',borderRadius:20,fontSize:13,fontWeight:700,cursor:'pointer',border:'1.5px solid '+(baseF===b?C.navy:C.border),background:baseF===b?C.navy:'#fff',color:baseF===b?'#fff':C.textSub}}>{b}</button>))}
       </div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
+        <button onClick={openNew} style={{padding:'9px 18px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 新規顧客登録</button>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="顧客名・担当者・電話・住所で検索（絞り込むと案件履歴が開きます）" style={{...inp,maxWidth:340}}/>
         <span style={{fontSize:12,color:C.textSub}}>{searched.length}件</span>
       </div>
@@ -7664,7 +7667,7 @@ function CustomersPage({user}){
 
       {show&&ReactDOM.createPortal(
         <div onClick={()=>!saving&&setShow(false)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:520,margin:'auto',padding:24}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:600,margin:'auto',padding:24}}>
             <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:16}}>{editId?'顧客編集':'新規顧客登録'}</div>
             <div style={{display:'grid',gap:12}}>
               <div><label style={lbl}>拠点</label><select style={inp} value={f.base||'本社'} onChange={e=>setF({...f,base:e.target.value})}><option>本社</option><option>屋宜原</option></select></div>
@@ -7676,7 +7679,19 @@ function CustomersPage({user}){
                 <div><label style={lbl}>メール</label><input style={inp} inputMode="email" value={f.email} onChange={e=>setF({...f,email:e.target.value})}/></div>
               </div>
               <div><label style={lbl}>住所</label><input style={inp} value={f.address} onChange={e=>setF({...f,address:e.target.value})}/></div>
-              <div><label style={lbl}>備考</label><textarea style={{...inp,minHeight:60}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})}/></div>
+              {editId&&f.notes&&<div><label style={lbl}>これまでの備考・伝言メモ（そのまま編集できます）</label><textarea style={{...inp,minHeight:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})}/></div>}
+              <div style={{border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:10,padding:'12px 14px',display:'grid',gap:10}}>
+                <div style={{fontSize:13,fontWeight:800,color:C.blue}}>{editId?'📞 伝言メモを追加（備考）':'📞 伝言メモ（備考）'}</div>
+                <div style={{display:'grid',gridTemplateColumns:'150px 1fr',gap:10}}>
+                  <div><label style={lbl}>日付</label><input type="date" style={inp} value={(f.memo&&f.memo.date)||''} onChange={e=>setF({...f,memo:{...f.memo,date:e.target.value}})}/></div>
+                  <div><label style={lbl}>件名（用件）</label><input style={inp} value={(f.memo&&f.memo.title)||''} onChange={e=>setF({...f,memo:{...f.memo,title:e.target.value}})} placeholder="例：テント張替えの相談"/></div>
+                </div>
+                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+                  <div><label style={lbl}>担当（対応する人）</label><input style={inp} value={(f.memo&&f.memo.staff)||''} onChange={e=>setF({...f,memo:{...f.memo,staff:e.target.value}})} placeholder="例：宮城"/></div>
+                  <div><label style={lbl}>受付（受けた人）</label><input style={inp} value={(f.memo&&f.memo.recv)||''} onChange={e=>setF({...f,memo:{...f.memo,recv:e.target.value}})}/></div>
+                </div>
+                <div><label style={lbl}>内容</label><textarea style={{...inp,minHeight:110}} value={(f.memo&&f.memo.body)||''} onChange={e=>setF({...f,memo:{...f.memo,body:e.target.value}})} placeholder="伝言の内容・折り返し先・希望日など"/></div>
+              </div>
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
