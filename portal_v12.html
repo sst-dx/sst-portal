@@ -2426,9 +2426,106 @@ function TeamTodo({user}){
   );
 }
 
+// 段階2：ダッシュボードの進捗カード・売上目標・上位5件
+const DASH_WORKING=['対応中','見積作成中','見積作成済み','現場確認予定','返答待ち'];
+function DashProgress({pj,setPage,user}){
+  const now=new Date();
+  const ym=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  const today=ym+'-'+String(now.getDate()).padStart(2,'0');
+  const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
+  const who=user?(user.user_metadata?.display_name||user.email||''):'';
+  const [tg,setTg]=useState(null);
+  const [edit,setEdit]=useState('');
+  const [val,setVal]=useState('');
+  const [msg,setMsg]=useState('');
+  const [sortK,setSortK]=useState('new');
+  useEffect(()=>{supabase.from('monthly_targets').select('*').eq('month',ym).maybeSingle().then(({data})=>setTg(data||{}));},[ym]);
+  const live=pj.filter(r=>r.status!=='キャンセル');
+  const unMon=pj.filter(r=>r.status==='未対応'&&String(r.inquiry_date||'').slice(0,7)===ym).length;
+  const working=pj.filter(r=>DASH_WORKING.includes(r.status)).length;
+  const done=pj.filter(r=>r.status==='完了').length;
+  const dueMon=live.filter(r=>String(r.delivery_date||'').slice(0,7)===ym);
+  const dueAmt=dueMon.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const autoFc=live.filter(r=>String(r.inquiry_date||'').slice(0,7)===ym).reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const hasOv=tg&&tg.forecast_override!=null;
+  const fc=hasOv?Number(tg.forecast_override):autoFc;
+  const save=async(field)=>{
+    const raw=String(val).replace(/[^0-9]/g,'');
+    const v=raw===''?null:parseInt(raw,10);
+    const row={month:ym,updated_at:new Date().toISOString(),updated_by:who};
+    row[field]=v;
+    const {data,error}=await supabase.from('monthly_targets').upsert(row,{onConflict:'month'}).select().single();
+    if(error){setMsg('保存できませんでした: '+error.message);return;}
+    setMsg('');setTg(data);setEdit('');
+  };
+  const openPj=r=>{try{window.__pjStatus='';window.__pjMonth='';window.__pjOpen=r.id;}catch(e){}setPage('projects');};
+  const goSt=st=>{try{window.__pjMonth='';window.__pjStatus=st;}catch(e){}setPage('projects');};
+  const card={background:C.surface,borderRadius:12,padding:'14px 18px',border:'1px solid '+C.border,boxShadow:'0 1px 3px rgba(15,42,92,0.07)'};
+  const lb={fontSize:11,color:C.textSub,fontWeight:500,marginBottom:4};
+  const big={fontSize:26,fontWeight:900,color:C.navy,lineHeight:1};
+  const unit={fontSize:12,color:C.textSub,fontWeight:500,marginLeft:3};
+  const sm={fontSize:11,color:C.textMuted,marginTop:4};
+  const lnk={fontSize:11,color:C.blue,fontWeight:700,cursor:'pointer'};
+  const editBox=field=>(<div style={{display:'flex',gap:6,marginTop:6}}>
+    <input autoFocus inputMode="numeric" value={val} onChange={e=>setVal(e.target.value)} placeholder="金額（円）" style={{width:120,padding:'4px 8px',border:'1px solid '+C.border,borderRadius:6,fontSize:13}}/>
+    <button onClick={()=>save(field)} style={{padding:'4px 10px',background:C.navy,color:'#fff',border:'none',borderRadius:6,fontSize:12,fontWeight:700,cursor:'pointer'}}>保存</button>
+    <button onClick={()=>setEdit('')} style={{padding:'4px 8px',background:'#fff',color:C.textSub,border:'1px solid '+C.border,borderRadius:6,fontSize:12,cursor:'pointer'}}>やめる</button>
+  </div>);
+  let top=live.filter(r=>r.status!=='完了');
+  if(sortK==='due')top=top.filter(r=>r.delivery_date&&r.delivery_date>=today).sort((a,b)=>String(a.delivery_date).localeCompare(String(b.delivery_date)));
+  else if(sortK==='amt')top=[...top].sort((a,b)=>(Number(b.amount)||0)-(Number(a.amount)||0));
+  else top=[...top].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  top=top.slice(0,5);
+  const md=d=>d?Number(d.slice(5,7))+'/'+Number(d.slice(8,10)):'';
+  const SORTS=[['new','新着順'],['due','納品予定日の順'],['amt','金額順']];
+  return(<div style={{marginBottom:24}}>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:14,marginBottom:14}}>
+      <div style={{...card,cursor:'pointer'}} onClick={()=>{try{window.__pjMonth=ym;window.__pjStatus='未対応';}catch(e){}setPage('projects');}} title="クリックで案件管理を開く">
+        <div style={lb}>今月の未対応</div><div><span style={big}>{unMon}</span><span style={unit}>件</span></div><div style={sm}>問い合わせ日が今月の案件</div>
+      </div>
+      <div style={{...card,cursor:'pointer'}} onClick={()=>goSt('対応中')} title="クリックで案件管理を開く">
+        <div style={lb}>対応中</div><div><span style={big}>{working}</span><span style={unit}>件</span></div><div style={sm}>対応中・見積・現場確認・返答待ち</div>
+      </div>
+      <div style={{...card,cursor:'pointer'}} onClick={()=>goSt('完了')} title="クリックで案件管理を開く">
+        <div style={lb}>納品完了</div><div><span style={big}>{done}</span><span style={unit}>件</span></div><div style={sm}>ステータス「完了」の案件</div>
+      </div>
+      <div style={card}>
+        <div style={lb}>月内に納品予定</div><div><span style={big}>{dueMon.length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(dueAmt)}</div>
+      </div>
+      <div style={card}>
+        <div style={lb}>{(now.getMonth()+1)+'月の売上目標'}</div>
+        {tg&&tg.target_amount!=null?<div><span style={{...big,fontSize:22}}>{yen(tg.target_amount)}</span><span style={unit}>円</span></div>:<div style={{fontSize:13,color:C.textMuted,fontWeight:700}}>未設定</div>}
+        {edit==='target_amount'?editBox('target_amount'):<div style={{marginTop:4}}><span style={lnk} onClick={()=>{setVal(tg&&tg.target_amount!=null?String(tg.target_amount):'');setEdit('target_amount');}}>{tg&&tg.target_amount!=null?'変更':'目標を入れる'}</span></div>}
+      </div>
+      <div style={card}>
+        <div style={lb}>見込み金額</div>
+        <div><span style={{...big,fontSize:22}}>{yen(fc)}</span><span style={unit}>円</span></div>
+        <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'今月の案件の見積金額の合計（キャンセル除く）'}</div>
+        {edit==='forecast_override'?editBox('forecast_override'):<div style={{marginTop:4,display:'flex',gap:10}}><span style={lnk} onClick={()=>{setVal(hasOv?String(tg.forecast_override):'');setEdit('forecast_override');}}>手で入れる</span>{hasOv&&<span style={lnk} onClick={()=>{setVal('');save('forecast_override');}}>自動に戻す</span>}</div>}
+      </div>
+    </div>
+    {msg&&<div style={{fontSize:12,color:C.red,marginBottom:8}}>{msg}</div>}
+    <div style={card}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:8}}>
+        <div style={{fontSize:13,fontWeight:800,color:C.navy}}>案件（上位5件）</div>
+        <div style={{display:'flex',gap:6}}>{SORTS.map(([k,l])=><button key={k} onClick={()=>setSortK(k)} style={{padding:'4px 12px',borderRadius:14,fontSize:12,fontWeight:700,cursor:'pointer',border:'1px solid '+(sortK===k?C.navy:C.border),background:sortK===k?C.navy:'#fff',color:sortK===k?'#fff':C.textSub}}>{l}</button>)}</div>
+      </div>
+      {top.length===0&&<div style={{fontSize:12,color:C.textMuted,padding:'10px 0'}}>{sortK==='due'?'納品予定日が入っている案件はまだありません。':'案件がありません。'}</div>}
+      {top.map(r=>(<div key={r.id} onClick={()=>openPj(r)} title="クリックで案件を開く" style={{display:'flex',alignItems:'center',gap:12,padding:'8px 4px',borderTop:'1px solid '+C.border,cursor:'pointer',fontSize:13}}>
+        <span style={{width:110,flexShrink:0,fontSize:11,color:C.textMuted}}>{r.number||''}</span>
+        <b style={{width:180,flexShrink:0,color:C.navy,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.customer_name||'（顧客名なし）'}</b>
+        <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:C.textSub}}>{r.summary||''}</span>
+        <span style={{width:90,flexShrink:0,fontSize:11,color:C.textSub}}>{r.delivery_date?'納品 '+md(r.delivery_date):''}</span>
+        <span style={{width:100,flexShrink:0,textAlign:'right',fontWeight:700,color:C.navy}}>{'¥'+yen(r.amount)}</span>
+        <span style={{width:90,flexShrink:0,fontSize:11,color:C.textMuted,textAlign:'right'}}>{r.status||''}</span>
+      </div>))}
+    </div>
+  </div>);
+}
+
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
-  useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
+  useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
   const [slr,setSlr]=useState([]);
   useEffect(()=>{supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
   const _now=new Date();const _ym=_now.getFullYear()+'-'+String(_now.getMonth()+1).padStart(2,'0');
@@ -2526,6 +2623,8 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
           </div>
         ))}
       </div>
+
+      <DashProgress pj={pj} setPage={setPage} user={user}/>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
         <div>
@@ -6794,6 +6893,7 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
   const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
