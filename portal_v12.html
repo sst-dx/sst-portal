@@ -1821,19 +1821,20 @@ function NavBar({page,setPage,user,onLogout}){
   const items=[
     {key:'dashboard',label:'ダッシュボード',icon:Icon.dashboard},
     {key:'quote',label:'リース見積もり',icon:Icon.quote},
-    {key:'fabric',label:'生地見積もり',icon:Icon.fabric},
-    {key:'tent',label:'各種テント見積もり',icon:Icon.awning,dropdown:[
-      {key:'awning',label:'オーニング見積もり',icon:Icon.awning},
-      {key:'curtain',label:'巻き上げカーテン',icon:Icon.curtain},
-    ]},
-    {key:'pawlo',label:'パウロテント販売',icon:Icon.pawlo},
-    {key:'iron',label:'鉄工材料見積もり',icon:Icon.iron},
     {key:'free',label:'自由見積もり',icon:Icon.quote},
     {key:'workorder',label:'製作指示書',icon:'📋'},
     {key:'projects',label:'案件管理',icon:'🗂️'},
     {key:'customers',label:'顧客管理',icon:'👥'},
     {key:'sales',label:'売上管理',icon:'💴'},
     {key:'history',label:'発行履歴',icon:'🧾'},
+    {key:'tent',label:'テント・鉄工',icon:Icon.awning,dropdown:[
+      {key:'tentdash',label:'テント・鉄工管理',icon:'📊'},
+      {key:'fabric',label:'生地・幕見積もり',icon:Icon.fabric},
+      {key:'awning',label:'オーニング見積もり',icon:Icon.awning},
+      {key:'curtain',label:'巻き上げカーテン',icon:Icon.curtain},
+      {key:'iron',label:'鉄工材料見積もり',icon:Icon.iron},
+      {key:'pawlo',label:'パウロテント販売',icon:Icon.pawlo},
+    ]},
   ];
   const [menuOpen,setMenuOpen]=React.useState(false);
   const [tentOpen,setTentOpen]=React.useState(false);
@@ -1851,7 +1852,7 @@ function NavBar({page,setPage,user,onLogout}){
     document.addEventListener('mousedown',handler);
     return()=>document.removeEventListener('mousedown',handler);
   },[tentOpen]);
-  const tentPages=['awning','curtain'];
+  const tentPages=['tentdash','fabric','awning','curtain','iron','pawlo'];
   const isTentActive=tentPages.includes(page);
   const displayName = user ? (user.user_metadata?.display_name||user.email||'') : '';
   const initials = displayName ? displayName.trim()[0].toUpperCase() : '?';
@@ -2430,7 +2431,7 @@ function TeamTodo({user}){
 // 段階2：ダッシュボードの進捗カード・売上目標・上位5件
 const CANCEL_REASONS=['他社に決まった','予算・金額が合わない','納期が合わない','計画の中止・延期','連絡が取れなくなった','その他'];
 const DASH_WORKING=['対応中','見積作成済み','現場確認予定','返答待ち'];
-function DashProgress({pj,setPage,user}){
+function DashProgress({pj,setPage,user,mode}){
   const now=new Date();
   const curYm=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
   const today=curYm+'-'+String(now.getDate()).padStart(2,'0');
@@ -2505,6 +2506,7 @@ function DashProgress({pj,setPage,user}){
   const SORTS=[['new','新着順'],['due','納品予定日の順'],['amt','金額順']];
   const mBtn={padding:'4px 12px',borderRadius:14,fontSize:12,fontWeight:700,cursor:'pointer',border:'1px solid '+C.border,background:'#fff',color:C.textSub};
   return(<div style={{marginBottom:24}}>
+    {mode!=='top'&&<>
     <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
       <button onClick={()=>shiftYm(-1)} style={mBtn}>◀ 前の月</button>
       <b style={{fontSize:15,color:C.navy,minWidth:110,textAlign:'center'}}>{mLabel(ym)}</b>
@@ -2553,7 +2555,8 @@ function DashProgress({pj,setPage,user}){
         <span style={{flex:1,minWidth:60}}><span style={{display:'block',height:8,borderRadius:4,background:C.blue,width:Math.round(t/maxTot*100)+'%'}}></span></span>
       </div>);})}
     </div>
-    <div style={card}>
+    </>}
+    {mode!=='tent'&&<div style={card}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:8}}>
         <div style={{fontSize:13,fontWeight:800,color:C.navy}}>案件（上位5件）</div>
         <div style={{display:'flex',gap:6}}>{SORTS.map(([k,l])=><button key={k} onClick={()=>setSortK(k)} style={{padding:'4px 12px',borderRadius:14,fontSize:12,fontWeight:700,cursor:'pointer',border:'1px solid '+(sortK===k?C.navy:C.border),background:sortK===k?C.navy:'#fff',color:sortK===k?'#fff':C.textSub}}>{l}</button>)}</div>
@@ -2567,7 +2570,7 @@ function DashProgress({pj,setPage,user}){
         <span style={{width:100,flexShrink:0,textAlign:'right',fontWeight:700,color:C.navy}}>{'¥'+yen(r.amount)}</span>
         <span style={{width:90,flexShrink:0,fontSize:11,color:C.textMuted,textAlign:'right'}}>{r.status||''}</span>
       </div>))}
-    </div>
+    </div>}
   </div>);
 }
 
@@ -2629,6 +2632,38 @@ function DashVisits(){
   );
 }
 
+function TentManage({setPage,user}){
+  const [pj,setPj]=useState([]);
+  const [slr,setSlr]=useState([]);
+  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
+  const now=new Date();
+  const months=[...new Set(slr.map(r=>r.sales_month).filter(Boolean))].sort();
+  const last=months[months.length-1]||'';
+  const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
+  const lastAmt=slr.filter(r=>r.sales_month===last).reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const yr=String(now.getFullYear());
+  const yearRows=slr.filter(r=>String(r.sales_month||'').slice(0,4)===yr);
+  const yearAmt=yearRows.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const yms=[...new Set(yearRows.map(r=>r.sales_month))].sort();
+  const cardS={background:C.surface,borderRadius:12,padding:'16px 20px',border:'1px solid '+C.border,boxShadow:'0 1px 3px rgba(15,42,92,0.07)'};
+  const tools=[['fabric','生地・幕 見積もり'],['awning','オーニング 見積もり'],['curtain','巻き上げ式カーテン 見積もり'],['iron','鉄工材料 見積もり'],['pawlo','パウロテント 販売見積もり']];
+  return(
+    <div className="fade-in" style={{maxWidth:1160,margin:'0 auto',padding:'28px 24px'}}>
+      <h1 style={{fontSize:26,fontWeight:900,color:C.navy,marginBottom:6}}>テント・鉄工管理</h1>
+      <p style={{fontSize:13,color:C.textSub,marginBottom:20}}>テント部・鉄工部の売上・目標・案件の進み具合と、専用の見積もりを開きます。</p>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:14,marginBottom:20}}>
+        <div style={cardS}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>{(last?last.replace('-','年')+'月':'直近')+'の売上'}</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(lastAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>売上管理（テント・鉄工）</div></div>
+        <div style={cardS}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>今年の売上</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(yearAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{yms.length?yms[0].slice(5).replace(/^0/,'')+'〜'+yms[yms.length-1].slice(5).replace(/^0/,'')+'月の実績':'売上管理'}</div></div>
+      </div>
+      <DashProgress pj={pj} setPage={setPage} user={user} mode="tent"/>
+      <div style={{fontSize:13,fontWeight:800,color:C.navy,margin:'6px 0 10px'}}>専用の見積もり</div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}}>
+        {tools.map(t=>(<div key={t[0]} onClick={()=>setPage(t[0])} style={{...cardS,cursor:'pointer',fontSize:13,fontWeight:700,color:C.navy}}>{t[1]} <span style={{color:C.blue}}>›</span></div>))}
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
   useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
@@ -2658,20 +2693,19 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
     {label:'未対応問い合わせ',go:'projects',goStatus:'未対応',value:String(_un.length),unit:'件',sub:'うち直近30日 '+_un30+'件',
      icon:<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={C.blue} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>},
     {label:'今月の問い合わせ',go:'projects',goMonth:_ym,value:String(_mon.length),unit:'件',sub:'見積金額 入力済み '+_mon.filter(r=>Number(r.amount)>0).length+'件',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
-    {label:(_slLast?_slLast.replace('-','年')+'月':'直近')+'の売上',value:_yen(_slAmt),unit:'円',fs:24,sub:'売上管理（テント・鉄工）',icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
-    {label:'今年の売上',value:_yen(_slYear),unit:'円',fs:24,sub:(_slYM.length?_slYM[0].slice(5).replace(/^0/,'')+'〜'+_slYM[_slYM.length-1].slice(5).replace(/^0/,'')+'月の実績（テント・鉄工）':'売上管理（テント・鉄工）'),icon:<span style={{fontSize:20,fontWeight:900,color:C.blue,lineHeight:1}}>¥</span>},
+    {label:'未確認の新着案件',go:'projects',value:String(_newPj.length),unit:'件',sub:'確認ボタンで既読になります',icon:<span style={{fontSize:20,lineHeight:1}}>🆕</span>},
   ];
 
   const menuGroups=[
     {
-      dept:'製作部',
+      dept:'全社共通',
       color:'#1e4db7',
       bgColor:'#eff4ff',
       icon:'🏗️',
       menus:[
         {key:'quote',   title:'リース商品 即答見積もり', desc:'テントリース商品の即時見積もりを作成します。'},
-        {key:'curtain', title:'巻き上げ式カーテン 見積もり', desc:'ピアアクター・生地・パイプ・加工費をまとめて見積もります。'},
-        {key:'pawlo',   title:'パウロテント 販売見積もり', desc:'パウロテントの販売価格・オプションを選択して見積もりを作成します。',badge:'NEW',badgeColor:'#7c3aed'},
+        {key:'free',title:'自由見積もり',desc:'項目・数量・単価を自由に入力。料金表にない工事や特殊案件に。',emoji:'✏️'},
+        {key:'customers',title:'顧客管理（新規顧客の登録）',desc:'顧客の検索・新規登録・案件履歴の確認ができます。',emoji:'👥'},
       ]
     },
     {
@@ -2683,7 +2717,6 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
         {key:'awning',  title:'オーニング 見積もり', desc:'オーニング製品の仕様を選択し、見積もりを作成します。',badge:'NEW',badgeColor:'#10b981'},
         {key:'fabric',  title:'生地・幕 見積もり', desc:'生地・幕の種類やサイズを選択し、見積もりを作成します。',badge:'NEW',badgeColor:'#f59e0b'},
         {key:'iron',    title:'鉄工材料 見積もり', desc:'パイプ・鉄板・形鋼などの材料を選んで見積もりを作成します。'},
-    {key:'free',    title:'自由見積もり', desc:'項目・数量・単価を自由に入力。料金表にない工事や特殊案件に。'},
       ]
     },
     {
@@ -2705,7 +2738,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
         </div>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14,marginBottom:28}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:14,marginBottom:20}}>
         {stats.map(s=>(
           <div key={s.label} onClick={s.go?()=>{try{window.__pjMonth=s.goMonth||'';window.__pjStatus=s.goStatus||'';}catch(e){}setPage(s.go);}:undefined} title={s.go?'クリックで案件管理を開く':undefined} style={{
             cursor:s.go?'pointer':'default',
@@ -2730,8 +2763,49 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
         ))}
       </div>
 
-      <DashProgress pj={pj} setPage={setPage} user={user}/>
+      <div style={{marginBottom:6}}>
+            <div style={{display:'grid',gap:16,marginBottom:24}}>
+              {menuGroups.filter(g=>g.menus.length>0&&g.dept==='全社共通').map(g=>(
+                <div key={g.dept}>
+  
+                  <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
+                    <div style={{background:g.color,borderRadius:7,width:28,height:28,
+                      display:'flex',alignItems:'center',justifyContent:'center',fontSize:14,flexShrink:0}}>{g.icon}</div>
+                    <div style={{fontSize:13,fontWeight:800,color:g.color,letterSpacing:'0.04em'}}>{g.dept}</div>
+                    <div style={{flex:1,height:1,background:`${g.color}30`,marginLeft:4}}/>
+                  </div>
+  
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}}>
+                    {g.menus.map(m=>(
+                      <div key={m.key} onClick={()=>setPage(m.key)} style={{
+                        background:'#fff',borderRadius:11,padding:'16px 16px',
+                        border:`1.5px solid ${g.color}30`,
+                        boxShadow:`0 1px 4px ${g.color}15`,
+                        cursor:'pointer',position:'relative',
+                        transition:'border-color 0.15s,box-shadow 0.15s,transform 0.15s',
+                      }}
+                      onMouseOver={e=>{e.currentTarget.style.borderColor=g.color;e.currentTarget.style.boxShadow=`0 6px 16px ${g.color}25`;e.currentTarget.style.transform='translateY(-2px)';}}
+                      onMouseOut={e=>{e.currentTarget.style.borderColor=`${g.color}30`;e.currentTarget.style.boxShadow=`0 1px 4px ${g.color}15`;e.currentTarget.style.transform='translateY(0)';}}>
+                        {false&&m.badge&&(
+                          <span style={{position:'absolute',top:8,right:8,background:m.badgeColor,color:'#fff',fontSize:9,borderRadius:3,padding:'2px 6px',fontWeight:800}}>{m.badge}</span>
+                        )}
+                        <div style={{
+                          width:44,height:44,background:g.bgColor,borderRadius:11,
+                          display:'flex',alignItems:'center',justifyContent:'center',marginBottom:10,
+                        }}>{MenuIcon[m.key]||<span style={{fontSize:24}}>{m.emoji}</span>}</div>
+                        <div style={{fontSize:12,fontWeight:700,color:C.navy,marginBottom:4,lineHeight:1.4}}>
+                          {m.title} <span style={{fontSize:10,color:g.color}}>›</span>
+                        </div>
+                        <div style={{fontSize:11,color:C.textSub,lineHeight:1.6}}>{m.desc}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+        </div>
       <DashVisits/>
+      <DashProgress pj={pj} setPage={setPage} user={user} mode="top"/>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
         <div>
@@ -2751,45 +2825,6 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
               </div>))}
             {_newPj.length>8&&<div style={{fontSize:11,color:C.textMuted,paddingTop:6}}>ほか {_newPj.length-8} 件</div>}
           </div>}
-          <div style={{display:'grid',gap:16,marginBottom:24}}>
-            {menuGroups.filter(g=>g.menus.length>0).map(g=>(
-              <div key={g.dept}>
-
-                <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
-                  <div style={{background:g.color,borderRadius:7,width:28,height:28,
-                    display:'flex',alignItems:'center',justifyContent:'center',fontSize:14,flexShrink:0}}>{g.icon}</div>
-                  <div style={{fontSize:13,fontWeight:800,color:g.color,letterSpacing:'0.04em'}}>{g.dept}</div>
-                  <div style={{flex:1,height:1,background:`${g.color}30`,marginLeft:4}}/>
-                </div>
-
-                <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}}>
-                  {g.menus.map(m=>(
-                    <div key={m.key} onClick={()=>setPage(m.key)} style={{
-                      background:'#fff',borderRadius:11,padding:'16px 16px',
-                      border:`1.5px solid ${g.color}30`,
-                      boxShadow:`0 1px 4px ${g.color}15`,
-                      cursor:'pointer',position:'relative',
-                      transition:'border-color 0.15s,box-shadow 0.15s,transform 0.15s',
-                    }}
-                    onMouseOver={e=>{e.currentTarget.style.borderColor=g.color;e.currentTarget.style.boxShadow=`0 6px 16px ${g.color}25`;e.currentTarget.style.transform='translateY(-2px)';}}
-                    onMouseOut={e=>{e.currentTarget.style.borderColor=`${g.color}30`;e.currentTarget.style.boxShadow=`0 1px 4px ${g.color}15`;e.currentTarget.style.transform='translateY(0)';}}>
-                      {false&&m.badge&&(
-                        <span style={{position:'absolute',top:8,right:8,background:m.badgeColor,color:'#fff',fontSize:9,borderRadius:3,padding:'2px 6px',fontWeight:800}}>{m.badge}</span>
-                      )}
-                      <div style={{
-                        width:44,height:44,background:g.bgColor,borderRadius:11,
-                        display:'flex',alignItems:'center',justifyContent:'center',marginBottom:10,
-                      }}>{MenuIcon[m.key]}</div>
-                      <div style={{fontSize:12,fontWeight:700,color:C.navy,marginBottom:4,lineHeight:1.4}}>
-                        {m.title} <span style={{fontSize:10,color:g.color}}>›</span>
-                      </div>
-                      <div style={{fontSize:11,color:C.textSub,lineHeight:1.6}}>{m.desc}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
 
 
         </div>
@@ -7835,6 +7870,7 @@ function App(){
 
   const pages={
     dashboard:<Dashboard setPage={setPage} activityLog={activityLog} user={user}/>,
+    tentdash:<TentManage setPage={setPage} user={user}/>,
     quote:<QuotePage key={editDocData?.id||'new'} addActivity={addActivity} user={user} editDocData={editDocData} onEditComplete={()=>setEditDocData(null)}/>,
       awning:<AwningPage addActivity={addActivity}/>,
       fabric:<FabricPage/>,
