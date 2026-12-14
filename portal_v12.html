@@ -2427,7 +2427,8 @@ function TeamTodo({user}){
 }
 
 // 段階2：ダッシュボードの進捗カード・売上目標・上位5件
-const DASH_WORKING=['対応中','見積作成中','見積作成済み','現場確認予定','返答待ち'];
+const CANCEL_REASONS=['他社に決まった','予算・金額が合わない','納期が合わない','計画の中止・延期','連絡が取れなくなった','その他'];
+const DASH_WORKING=['対応中','見積作成済み','現場確認予定','返答待ち'];
 function DashProgress({pj,setPage,user}){
   const now=new Date();
   const ym=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
@@ -4024,15 +4025,15 @@ async function linkQuoteToProject(o){
       let c=(cs||[]).find(x=>nz(x.name)===nz(name));
       let newCust=false;
       if(!c&&ch.regCust){const r=await supabase.from('customers').insert({name,base:'本社'}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
-      const r=await supabase.from('projects').insert({department:o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成中',number:'PJ-AUTO'}).select('id,number').single();
+      const r=await supabase.from('projects').insert({department:o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成済み',number:'PJ-AUTO'}).select('id,number').single();
       if(r.error)return {error:r.error.message};
       pid=r.data.id;number=r.data.number;created=true;
-      await log(pid,'見積書から案件を作成',(newCust?'新規顧客も登録　':'')+(o.subject||o.label||''));
+      await log(pid,'見積書から案件を作成',(newCust?'新規顧客も登録　':'')+(o.subject||o.label||'')+'　（ステータス：見積作成済み・自動）');
     }else{
       const {data:p}=await supabase.from('projects').select('number,status').eq('id',pid).single();
       number=(p&&p.number)||'';
       const upd={amount,main_doc_id:null};
-      if(p&&['未対応','対応中'].includes(p.status)){upd.status='見積作成中';await log(pid,'ステータス変更',p.status+' → 見積作成中');}
+      if(p&&['未対応','対応中'].includes(p.status)){upd.status='見積作成済み';await log(pid,'ステータス変更（自動）',p.status+' → 見積作成済み（見積書を発行したため）');}
       await supabase.from('projects').update(upd).eq('id',pid);
     }
     const {error:de}=await supabase.from('documents').update({project_id:pid}).eq('id',o.docId);
@@ -6793,8 +6794,8 @@ function QuotesModal({project,user,onClose,onChange}){
 function ProjectsPage({user}){
   const PRIORITIES=['かなり急ぎ','急ぎ','通常','ゆっくり'];
   const STAFF=['砂辺昭伸','仲本清貴','宇栄原裕治','壱清','金城英樹','渡久地宏明','宮城厚子'];
-  const STATUS_COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成中':'#b45309','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
-  const STATUSES=['未対応','対応中','見積作成中','現場確認予定','返答待ち','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
+  const STATUS_COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成済み':'#7c3aed','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
+  const STATUSES=['未対応','対応中','見積作成済み','現場確認予定','返答待ち','受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
   const WON=['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了'];
   const PRI_COLOR={'かなり急ぎ':C.red,'急ぎ':C.amber,'通常':C.textSub,'ゆっくり':C.textMuted};
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
@@ -6824,7 +6825,7 @@ function ProjectsPage({user}){
   const [quoteMap,setQuoteMap]=useState({});
   const loadQuoteCounts=()=>{supabase.from('documents').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setQuoteMap(m);});};
   useEffect(()=>{loadQuoteCounts();},[]);
-  const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成中','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
+  const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
   const [manualAmt,setManualAmt]=useState(false);const [logAll,setLogAll]=useState(false);const [showPri,setShowPri]=useState(false);
   const [pStat,setPStat]=useState(()=>{try{const m=window.__pjStatus||'';window.__pjStatus='';return m||'すべて';}catch(e){return 'すべて';}});
   const [pMonth,setPMonth]=useState(()=>{try{const m=window.__pjMonth||'';window.__pjMonth='';return m||'全期間';}catch(e){return '全期間';}});
@@ -6905,11 +6906,23 @@ function ProjectsPage({user}){
   const shown0=pStat==='すべて'?shown00:shown00.filter(r=>grpOf(pStat).includes(r.status));
   const shown=[...shown0].sort((a,b)=>{const x=pv(a),y=pv(b);if(x===y)return String(b.number||'').localeCompare(String(a.number||''));if(x===''||x===-1)return 1;if(y===''||y===-1)return -1;const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'ja');return pSortD==='asc'?c:-c;});
   const [showKpi,setShowKpi]=useState(false);
+  const [cancelFor,setCancelFor]=useState(null);const [cReason,setCReason]=useState('');const [cOther,setCOther]=useState('');
   const setStatus=async(r,st)=>{
+    if(st==='キャンセル'&&r.status!=='キャンセル'){setCReason('');setCOther('');setCancelFor(r);return;}
+    if(st==='受注'&&r.status==='見積作成済み'&&!window.confirm((r.customer_name||'')+'「'+(r.summary||'')+'」を「受注」にしますか？'))return;
     const {error}=await supabase.from('projects').update({status:st}).eq('id',r.id);
     if(error){setErr('ステータス更新エラー: '+error.message);return;}
-    logAct(r.id,'ステータス変更',(r.status||'')+' → '+st);
+    logAct(r.id,st==='受注'?'受注':'ステータス変更',(r.status||'')+' → '+st);
     setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:st}:x));
+  };
+  const doCancel=async()=>{
+    const r=cancelFor;if(!r||!cReason)return;
+    if(cReason==='その他'&&!cOther.trim()){alert('理由を入力してください');return;}
+    const reason=cReason==='その他'?'その他：'+cOther.trim():cReason;
+    const {error}=await supabase.from('projects').update({status:'キャンセル',cancel_reason:reason}).eq('id',r.id);
+    if(error){setErr('キャンセルの保存でエラー: '+error.message);return;}
+    logAct(r.id,'キャンセル',(r.status||'')+' → キャンセル　理由：'+reason);
+    setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:'キャンセル',cancel_reason:reason}:x));setCancelFor(null);
   };
   const confirmRow=async r=>{
     const now=new Date().toISOString();
@@ -7015,7 +7028,7 @@ function ProjectsPage({user}){
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
-                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select></td>
+                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{r.status==='見積作成済み'&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button></td>
               </tr>);
             })}
@@ -7031,6 +7044,19 @@ function ProjectsPage({user}){
           </tr></tfoot>}
         </table>
       </div>
+      {cancelFor&&<div onClick={()=>setCancelFor(null)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,0.35)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:1000}}>
+        <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:12,padding:'20px 22px',width:380,maxWidth:'92vw',boxShadow:'0 10px 30px rgba(0,0,0,0.2)'}}>
+          <div style={{fontSize:15,fontWeight:800,color:C.navy,marginBottom:4}}>キャンセルにする</div>
+          <div style={{fontSize:12,color:C.textSub,marginBottom:12}}>{(cancelFor.customer_name||'')+'　'+(cancelFor.summary||'')}</div>
+          <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>理由を選んでください</div>
+          {CANCEL_REASONS.map(x=><label key={x} style={{display:'flex',alignItems:'center',gap:8,padding:'5px 0',fontSize:13,cursor:'pointer'}}><input type="radio" name="cancelReason" checked={cReason===x} onChange={()=>setCReason(x)}/>{x}</label>)}
+          {cReason==='その他'&&<input autoFocus value={cOther} onChange={e=>setCOther(e.target.value)} placeholder="理由を入力" style={{width:'100%',boxSizing:'border-box',marginTop:6,padding:'7px 9px',border:'1px solid '+C.border,borderRadius:8,fontSize:13}}/>}
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
+            <button onClick={()=>setCancelFor(null)} style={{padding:'7px 14px',background:'#fff',color:C.textSub,border:'1px solid '+C.border,borderRadius:8,fontSize:13,cursor:'pointer'}}>やめる</button>
+            <button onClick={doCancel} disabled={!cReason} style={{padding:'7px 14px',background:cReason?C.red:C.textMuted,color:'#fff',border:'none',borderRadius:8,fontSize:13,fontWeight:700,cursor:cReason?'pointer':'not-allowed'}}>キャンセルにする</button>
+          </div>
+        </div>
+      </div>}
       {filesFor&&<FilesModal target={filesFor} user={user} onClose={()=>setFilesFor(null)} onChange={loadFileCounts}/>}
       {quotesFor&&<QuotesModal project={quotesFor} user={user} onClose={()=>setQuotesFor(null)} onChange={()=>{load();loadQuoteCounts();}}/>}
 
