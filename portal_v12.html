@@ -3619,6 +3619,8 @@ function AwningPage({addActivity}){
   const [pdfMode, setPdfMode] = useState('手動');       // PDF帳票の方式（手動/電手動）
   const [discount, setDiscount] = useState('');          // 特別値引き（税込目標額）
   const [awningAdjInput,setAwningAdjInput]=useState(''); // 端数調整入力欄
+  const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
+  const [quoteMsg,setQuoteMsg]=useState('');
   const [warnOversize, setWarnOversize] = useState(false);   // 最大幅超過ダイアログ表示
   const [warnConfirmed, setWarnConfirmed] = useState(false); // 続行確認済みフラグ
   const MAX_W = 5965; // 単装最大間口 NS59
@@ -3762,7 +3764,7 @@ function AwningPage({addActivity}){
           <Card>
             <SectionLabel>見積書情報</SectionLabel>
             <div style={{display:'flex',flexDirection:'column',gap:10}}>
-              <div>{lbl('宛名',true)}<div style={{display:'flex',gap:6}}><input style={{...inp,flex:1}} value={clientName} onChange={e=>setClientName(e.target.value)} placeholder="例）株式会社〇〇"/><HonorificSelect value={honorific} onChange={setHonorific}/></div></div>
+              <div>{lbl('宛名',true)}<div style={{display:'flex',gap:6}}><input style={{...inp,flex:1}} value={clientName} onChange={e=>setClientName(e.target.value)} placeholder="例）株式会社〇〇"/><HonorificSelect value={honorific} onChange={setHonorific}/></div>{clientName.trim()&&<div style={{background:C.navy,borderRadius:8,padding:'0 10px 10px',marginTop:6}}><QuoteLinkBox customer={clientName} state={quoteLink} onState={setQuoteLink}/>{quoteMsg&&<div style={{color:'#fff',fontSize:12,fontWeight:700,marginTop:6}}>{quoteMsg}</div>}</div>}</div>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
                 <div>{lbl('見積日')}<input type="date" style={inp} value={quoteDate} onChange={e=>setQuoteDate(e.target.value)}/></div>
                 <div>{lbl('見積番号')}<input style={inp} value={quoteNo} onChange={e=>setQuoteNo(e.target.value)}/></div>
@@ -3888,7 +3890,40 @@ function AwningPage({addActivity}){
           ):(
             <>
             {showAwningPdf&&(
-              <PrintModal onClose={()=>setShowAwningPdf(false)}>
+              <PrintModal onClose={()=>setShowAwningPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+                const calc=(pdfMode==='電手動'?result.elecCalc:result.manualCalc)||result.manualCalc||result.elecCalc;
+                const usedMode=(pdfMode==='電手動'&&result.elecCalc)||!result.manualCalc?'電手動':'手動';
+                const dsc=discount?parseInt(discount):0;
+                const preSub=calc?(calc.base+calc.koujou+calc.genba+calc.unsohi)*qty:0;
+                const subEx=dsc>0?Math.round(dsc/1.1):preSub;
+                const grand=subEx+Math.round(subEx*0.1);
+                const {data:{user:u}} = await supabase.auth.getUser();
+                const {data:inserted, error} = await supabase.from('documents').insert({
+                  doc_type: 'awning_estimate',
+                  created_by: u?.id||null,
+                  created_by_name: u?.user_metadata?.display_name || u?.email || '不明',
+                  customer_name: result.clientName||'',
+                  project_name: (result.site||'')||'オーニング見積もり',
+                  total_amount: grand,
+                  date_str: result.quoteDate||new Date().toISOString().slice(0,10),
+                  items: [{name:(result.spec?.label||'オーニング')+(usedMode==='電手動'?'（電手動）':'（手動）'), qty:qty, cat:'awning'}],
+                  note: result.note||'',
+                  snapshot: (()=>{try{return JSON.parse(JSON.stringify({result,qty,mode:pdfMode,discount:dsc}));}catch(e){return null;}})(),
+                }).select('id').single();
+                if(error){ alert('保存エラー: '+error.message); return false; }
+                if(pdfBlob && inserted?.id){
+                  const fileName = `${inserted.id}.pdf`;
+                  const { error: upErr } = await supabase.storage.from('documents').upload(fileName, pdfBlob, { contentType:'application/pdf', upsert:true });
+                  if(!upErr){
+                    const { data: urlData } = supabase.storage.from('documents').getPublicUrl(fileName);
+                    await supabase.from('documents').update({ pdf_url: urlData?.publicUrl }).eq('id', inserted.id);
+                  }
+                }
+                const lk=await linkQuoteToProject({customer:result.clientName,subject:(result.clientName||'')+' オーニング',label:'オーニング見積り',docLabel:'オーニング見積書',amount:grand,docId:inserted?.id,choice:quoteLink,user:u,dept:'テント部'});
+                if(lk&&lk.error){setQuoteMsg('⚠ 案件への紐づけに失敗: '+lk.error);}
+                else if(lk&&lk.pid){setQuoteMsg('✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+'見積書を紐づけました');}
+                return true;
+              }}>
                 <AwningPrintContent r={result} qty={qty} mode={pdfMode} discount={discount?parseInt(discount):0}/>
               </PrintModal>
             )}
@@ -6086,6 +6121,11 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
         <FabricPrintContent results={doc.snapshot.results||[]} extraItems={doc.snapshot.extraItems||[]} adjust={doc.snapshot.adjust} customer={doc.snapshot.customer} subject={doc.snapshot.subject} honorific={doc.snapshot.honorific} billNote={doc.snapshot.billNote}/>
       </PrintModal>
     )}
+    {showPdfView && doc.doc_type==='awning_estimate' && doc.snapshot && doc.snapshot.result && (
+      <PrintModal onClose={()=>setShowPdfView(false)} docType="estimate">
+        <AwningPrintContent r={doc.snapshot.result} qty={doc.snapshot.qty||1} mode={doc.snapshot.mode||'手動'} discount={doc.snapshot.discount||0}/>
+      </PrintModal>
+    )}
     {showPdfView && isLease && (
       <PrintModal onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
         <LeasePrintContent data={{
@@ -6193,6 +6233,12 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
           {isLease&&(
             <button onClick={()=>setShowPdfView(true)}
               style={{padding:'8px 20px',border:'1.5px solid #880e4f',borderRadius:7,background:'#fce4ec',color:'#880e4f',fontSize:13,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',gap:5}}>
+              🖨️ PDFを見る
+            </button>
+          )}
+          {doc.doc_type==='awning_estimate'&&doc.snapshot&&doc.snapshot.result&&(
+            <button onClick={()=>setShowPdfView(true)}
+              style={{padding:'8px 20px',border:'1.5px solid #e65100',borderRadius:7,background:'#fff3e0',color:'#e65100',fontSize:13,fontWeight:700,cursor:'pointer'}}>
               🖨️ PDFを見る
             </button>
           )}
