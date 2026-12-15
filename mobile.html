@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f2a5c">
+<title>SST スマホ</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.7/dist/umd/supabase.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:#f1f4f9;color:#1b2a41;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px}
+#app{min-height:100vh;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:20;background:#0f2a5c;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+.top h1{font-size:17px;margin:0;flex:1;font-weight:800}
+.top button{background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-size:14px;font-weight:700}
+.wrap{padding:12px 12px 0}
+input[type=text],input[type=email],input[type=password],input[type=search],textarea{width:100%;font-size:16px;padding:12px;border:1px solid #cfd8e6;border-radius:12px;background:#fff;font-family:inherit}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 4px;-webkit-overflow-scrolling:touch}
+.chip{flex:0 0 auto;border:1px solid #cfd8e6;background:#fff;color:#33445f;border-radius:20px;padding:8px 14px;font-size:14px;font-weight:700}
+.chip.on{background:#0f2a5c;color:#fff;border-color:#0f2a5c}
+.card{background:#fff;border-radius:14px;padding:13px 14px;margin:10px 0;box-shadow:0 1px 3px rgba(15,42,92,.10);border-left:5px solid #8fa0b8}
+.card.new{box-shadow:0 0 0 2px #f0b429,0 1px 3px rgba(15,42,92,.10)}
+.r1{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.num{font-size:12px;color:#6b7c93;font-weight:700}
+.badge{color:#fff;font-size:12px;font-weight:800;border-radius:12px;padding:3px 10px;white-space:nowrap}
+.cust{font-size:17px;font-weight:800;margin-top:4px;color:#0f2a5c}
+.sum{font-size:15px;margin-top:2px}
+.meta{font-size:12px;color:#6b7c93;margin-top:6px}
+.empty{text-align:center;color:#6b7c93;padding:36px 0}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid #d6deea;display:flex;padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;border:none;background:none;padding:10px 0 9px;font-size:12px;color:#6b7c93;font-weight:700;position:relative}
+.tabs button .ic{display:block;font-size:22px;line-height:1.1}
+.tabs button.on{color:#0f2a5c}
+.tabs .cnt{position:absolute;top:4px;left:calc(50% + 8px);background:#c0392b;color:#fff;border-radius:10px;font-size:11px;padding:1px 6px}
+.sheetbg{position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:50}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;z-index:51;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+.sheet h2{font-size:19px;margin:0 0 2px;color:#0f2a5c}
+.sheet .x{position:absolute;right:12px;top:10px;border:none;background:#eef2f8;border-radius:50%;width:34px;height:34px;font-size:18px}
+.sec{margin-top:14px}
+.sec h3{font-size:13px;color:#6b7c93;margin:0 0 6px}
+.memo{white-space:pre-wrap;background:#f6f8fc;border-radius:10px;padding:10px;font-size:14px;line-height:1.5}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.act{flex:1 1 40%;text-align:center;text-decoration:none;border:1px solid #cfd8e6;background:#fff;color:#0f2a5c;border-radius:12px;padding:12px 8px;font-size:15px;font-weight:800}
+.act.pri{background:#0f2a5c;color:#fff;border-color:#0f2a5c}
+.stgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st{border:2px solid #cfd8e6;background:#fff;border-radius:12px;padding:12px 6px;font-size:14px;font-weight:800;color:#33445f}
+.st.cur{color:#fff;border-color:transparent}
+.st.red{border-color:#c0392b;color:#c0392b}
+.rs{display:block;padding:12px;border:1px solid #cfd8e6;border-radius:12px;margin:8px 0;font-size:15px}
+.rs.on{border-color:#c0392b;background:#fdf0ee}
+.btn{width:100%;border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:800;margin-top:10px}
+.btn.red{background:#c0392b;color:#fff}.btn.gray{background:#eef2f8;color:#33445f}.btn.navy{background:#0f2a5c;color:#fff}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));background:#1b2a41;color:#fff;padding:11px 18px;border-radius:22px;font-size:14px;z-index:99;max-width:90%}
+.login{max-width:420px;margin:0 auto;padding:60px 20px}
+.login h1{color:#0f2a5c;font-size:22px;text-align:center;margin:0 0 20px}
+.login input{margin:8px 0}
+.err{color:#c0392b;font-size:14px;margin-top:8px;text-align:center}
+.more{width:100%;border:1px dashed #9fb0c8;background:none;border-radius:12px;padding:12px;color:#33445f;font-weight:700;margin:6px 0 10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+var SUPABASE_URL='https://wnqattkapqirjscjwtat.supabase.co';
+var SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InducWF0dGthcHFpcmpzY2p3dGF0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjAwODYsImV4cCI6MjEwODkzNjA4Nn0.umR-g1G_wahv8SniNYTj9IKY_zgEcm8zxiVVWyteCxM';
+var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+
+var STATUSES=['未対応','対応中','見積作成済み','現場確認予定','返答待ち','受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
+var COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成済み':'#7c3aed','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
+var SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
+var CANCEL_REASONS=['他社に決まった','予算・金額が合わない','納期が合わない','計画の中止・延期','連絡が取れなくなった','その他'];
+
+var S={user:null,pj:[],cu:[],tab:'new',grp:'未対応',q:'',cq:'',limit:40,climit:40,open:null,openCu:null,sheet:null,cancel:null,loading:false,err:''};
+var $app=document.getElementById('app');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function who(){var u=S.user;return u?((u.user_metadata&&u.user_metadata.display_name)||u.email||''):'';}
+function mapUrl(a){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);}
+function yen(n){return '¥'+(Number(n)||0).toLocaleString('ja-JP');}
+function toast(m){var t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove();},2600);}
+function cuOf(id){for(var i=0;i<S.cu.length;i++){if(S.cu[i].id===id)return S.cu[i];}return null;}
+function pjOf(id){for(var i=0;i<S.pj.length;i++){if(S.pj[i].id===id)return S.pj[i];}return null;}
+function grpList(g){for(var i=0;i<SGROUPS.length;i++){if(SGROUPS[i][0]===g)return SGROUPS[i][1];}return null;}
+
+async function load(){
+  S.loading=true;render();
+  var a=await sb.from('projects').select('id,number,inquiry_date,summary,customer_name,customer_id,status,department,notes,amount,delivery_date,address,cancel_reason,confirmed_at,priority').order('number',{ascending:false}).limit(2000);
+  var b=await sb.from('customers').select('id,name,kana,contact_person,phone,email,address,notes,base').order('name',{ascending:true}).limit(2000);
+  if(a.error||b.error){S.err='読み込みエラー: '+((a.error&&a.error.message)||(b.error&&b.error.message));}else{S.err='';S.pj=a.data||[];S.cu=b.data||[];}
+  S.loading=false;render();
+}
+
+async function logAct(pid,action,detail){try{await sb.from('project_logs').insert({project_id:pid,actor:who(),action:action,detail:detail||null});}catch(e){}}
+
+async function setStatus(p,st){
+  if(st===p.status)return;
+  if(st==='キャンセル'){S.cancel={id:p.id,reason:'',other:''};render();return;}
+  if(st==='受注'&&(p.status==='見積作成済み'||p.status==='返答待ち')&&!window.confirm((p.customer_name||'')+'「'+(p.summary||'')+'」を「受注」にしますか？'))return;
+  var r=await sb.from('projects').update({status:st}).eq('id',p.id);
+  if(r.error){toast('更新できませんでした: '+r.error.message);return;}
+  logAct(p.id,st==='受注'?'受注':'ステータス変更',(p.status||'')+' → '+st);
+  p.status=st;toast('「'+st+'」にしました');render();
+}
+async function doCancel(){
+  var c=S.cancel;if(!c||!c.reason)return;
+  var p=pjOf(c.id);if(!p)return;
+  if(c.reason==='その他'&&!c.other.trim()){toast('理由を入力してください');return;}
+  var reason=c.reason==='その他'?'その他：'+c.other.trim():c.reason;
+  var r=await sb.from('projects').update({status:'キャンセル',cancel_reason:reason}).eq('id',p.id);
+  if(r.error){toast('更新できませんでした: '+r.error.message);return;}
+  logAct(p.id,'キャンセル',(p.status||'')+' → キャンセル　理由：'+reason);
+  p.status='キャンセル';p.cancel_reason=reason;S.cancel=null;toast('キャンセルにしました');render();
+}
+async function confirmPj(p){
+  var now=new Date().toISOString();
+  var r=await sb.from('projects').update({confirmed_at:now,confirmed_by:who()}).eq('id',p.id);
+  if(r.error){toast('確認できませんでした: '+r.error.message);return;}
+  logAct(p.id,'確認（既読）',null);
+  p.confirmed_at=now;toast('確認しました');render();
+}
+
+function pjCard(p){
+  var col=COLOR[p.status]||'#8fa0b8';
+  var isNew=!p.confirmed_at;
+  return '<div class="card'+(isNew?' new':'')+'" style="border-left-color:'+col+'" data-pj="'+esc(p.id)+'">'+
+    '<div class="r1"><span class="num">'+esc(p.number||'')+(isNew?' ・🆕':'')+'</span><span class="badge" style="background:'+col+'">'+esc(p.status||'')+'</span></div>'+
+    '<div class="cust">'+esc(p.customer_name||'（顧客未設定）')+'</div>'+
+    '<div class="sum">'+esc(p.summary||'')+'</div>'+
+    '<div class="meta">'+esc(p.department||'テント部')+' ・ 問い合わせ '+esc(p.inquiry_date||'-')+(p.delivery_date?' ・ 納品 '+esc(p.delivery_date):'')+'</div></div>';
+}
+function matchPj(p,q){
+  if(!q)return true;q=q.toLowerCase();
+  var s=((p.customer_name||'')+' '+(p.summary||'')+' '+(p.number||'')+' '+(p.notes||'')).toLowerCase();
+  return s.indexOf(q)>=0;
+}
+function viewNew(){
+  var list=S.pj.filter(function(p){return !p.confirmed_at;}).sort(function(a,b){return String(b.number||'').localeCompare(String(a.number||''));});
+  var h='<div class="wrap"><div style="font-size:13px;color:#6b7c93;margin:2px 2px 0">未確認の新着案件 '+list.length+'件（タップして確認・ステータス変更）</div>';
+  if(!list.length)h+='<div class="empty">新着案件はありません 🎉</div>';
+  list.forEach(function(p){h+=pjCard(p);});
+  return h+'</div>';
+}
+function viewPj(){
+  var h='<div class="wrap"><input type="search" id="q" placeholder="顧客名・件名・番号で検索" value="'+esc(S.q)+'">';
+  h+='<div class="chips">';
+  var all=['未対応','対応中','受注・進行','完了','キャンセル他','すべて'];
+  all.forEach(function(g){h+='<button class="chip'+(S.grp===g?' on':'')+'" data-grp="'+g+'">'+g+'</button>';});
+  h+='</div>';
+  var gl=grpList(S.grp);
+  var list=S.pj.filter(function(p){return (!gl||gl.indexOf(p.status)>=0)&&matchPj(p,S.q);});
+  h+='<div style="font-size:13px;color:#6b7c93;margin:2px 2px 0">'+list.length+'件</div>';
+  if(!list.length)h+='<div class="empty">該当する案件がありません</div>';
+  list.slice(0,S.limit).forEach(function(p){h+=pjCard(p);});
+  if(list.length>S.limit)h+='<button class="more" id="more">もっと見る（残り '+(list.length-S.limit)+'件）</button>';
+  return h+'</div>';
+}
+function viewCu(){
+  var q=S.cq.toLowerCase();
+  var list=S.cu.filter(function(c){if(!q)return true;return ((c.name||'')+' '+(c.kana||'')+' '+(c.contact_person||'')+' '+(c.phone||'')+' '+(c.address||'')).toLowerCase().indexOf(q)>=0;});
+  var h='<div class="wrap"><input type="search" id="cq" placeholder="顧客名・担当者・電話・住所で検索" value="'+esc(S.cq)+'"><div style="font-size:13px;color:#6b7c93;margin:10px 2px 0">'+list.length+'件</div>';
+  if(!list.length)h+='<div class="empty">該当する顧客がいません</div>';
+  list.slice(0,S.climit).forEach(function(c){
+    var n=S.pj.filter(function(p){return p.customer_id===c.id;}).length;
+    h+='<div class="card" data-cu="'+esc(c.id)+'"><div class="r1"><div class="cust" style="margin-top:0">'+esc(c.name||'')+'</div><span class="num">案件 '+n+'件</span></div>'+
+      '<div class="meta">'+esc(c.contact_person||'')+(c.phone?' ・ '+esc(c.phone):'')+'</div>'+(c.address?'<div class="meta">'+esc(c.address)+'</div>':'')+'</div>';
+  });
+  if(list.length>S.climit)h+='<button class="more" id="cmore">もっと見る（残り '+(list.length-S.climit)+'件）</button>';
+  return h+'</div>';
+}
+
+function sheetPj(p){
+  var c=p.customer_id?cuOf(p.customer_id):null;
+  var phone=c&&c.phone?c.phone:'';
+  var addr=p.address||(c&&c.address)||'';
+  var h='<div class="sheetbg" data-close="1"></div><div class="sheet"><button class="x" data-close="1">✕</button>';
+  h+='<div class="num">'+esc(p.number||'')+' ・ '+esc(p.department||'テント部')+'</div><h2>'+esc(p.customer_name||'（顧客未設定）')+'</h2><div style="font-size:16px">'+esc(p.summary||'')+'</div>';
+  h+='<div class="meta" style="margin-top:8px">問い合わせ '+esc(p.inquiry_date||'-')+(p.delivery_date?' ・ 納品予定 '+esc(p.delivery_date):'')+(p.amount?' ・ '+yen(p.amount):'')+(p.priority?' ・ '+esc(p.priority):'')+'</div>';
+  if(p.status==='キャンセル'&&p.cancel_reason)h+='<div class="meta" style="color:#c0392b">キャンセル理由：'+esc(p.cancel_reason)+'</div>';
+  h+='<div class="sec"><div class="acts">';
+  if(phone)h+='<a class="act" href="tel:'+esc(phone.replace(/[^0-9+]/g,''))+'">📞 '+esc(phone)+'</a>';
+  if(addr)h+='<a class="act" target="_blank" rel="noopener" href="'+esc(mapUrl(addr))+'">🗺 地図</a>';
+  if(!p.confirmed_at)h+='<button class="act pri" data-confirm="'+esc(p.id)+'">✅ 確認した（既読）</button>';
+  h+='</div></div>';
+  if(p.notes)h+='<div class="sec"><h3>聞き取りメモ</h3><div class="memo">'+esc(p.notes)+'</div></div>';
+  h+='<div class="sec"><h3>ステータス（いま：'+esc(p.status||'')+'）</h3><div class="stgrid">';
+  STATUSES.forEach(function(st){
+    var cur=p.status===st;
+    var cls='st'+(cur?' cur':'')+(st==='キャンセル'&&!cur?' red':'');
+    h+='<button class="'+cls+'"'+(cur?' style="background:'+(COLOR[st]||'#8fa0b8')+'"':'')+' data-st="'+esc(st)+'" data-id="'+esc(p.id)+'">'+esc(st)+'</button>';
+  });
+  h+='</div></div></div>';
+  return h;
+}
+function sheetCancel(p){
+  var c=S.cancel;
+  var h='<div class="sheetbg" data-closecancel="1"></div><div class="sheet"><button class="x" data-closecancel="1">✕</button><h2>キャンセルの理由</h2><div class="meta">'+esc(p.customer_name||'')+' / '+esc(p.summary||'')+'</div><div class="sec">';
+  CANCEL_REASONS.forEach(function(r){h+='<label class="rs'+(c.reason===r?' on':'')+'"><input type="radio" name="cr" value="'+esc(r)+'"'+(c.reason===r?' checked':'')+'> '+esc(r)+'</label>';});
+  if(c.reason==='その他')h+='<input type="text" id="cother" placeholder="理由を入力" value="'+esc(c.other)+'">';
+  h+='</div><button class="btn red" id="docancel"'+(c.reason?'':' disabled style="opacity:.4"')+'>キャンセルにする</button><button class="btn gray" data-closecancel="1">やめる</button></div>';
+  return h;
+}
+function sheetCu(c){
+  var h='<div class="sheetbg" data-closecu="1"></div><div class="sheet"><button class="x" data-closecu="1">✕</button>';
+  h+='<h2>'+esc(c.name||'')+'</h2><div class="meta">'+esc(c.kana||'')+(c.contact_person?' ・ 担当 '+esc(c.contact_person):'')+(c.base?' ・ '+esc(c.base):'')+'</div>';
+  h+='<div class="sec"><div class="acts">';
+  if(c.phone)h+='<a class="act" href="tel:'+esc(c.phone.replace(/[^0-9+]/g,''))+'">📞 '+esc(c.phone)+'</a>';
+  if(c.email)h+='<a class="act" href="mailto:'+esc(c.email)+'">✉️ メール</a>';
+  if(c.address)h+='<a class="act" target="_blank" rel="noopener" href="'+esc(mapUrl(c.address))+'">🗺 地図</a>';
+  h+='</div></div>';
+  if(c.address)h+='<div class="meta" style="margin-top:8px">'+esc(c.address)+'</div>';
+  var pjs=S.pj.filter(function(p){return p.customer_id===c.id;});
+  h+='<div class="sec"><h3>案件（'+pjs.length+'件）</h3>';
+  if(!pjs.length)h+='<div class="meta">案件はまだありません</div>';
+  pjs.forEach(function(p){h+=pjCard(p);});
+  h+='</div>';
+  if(c.notes)h+='<div class="sec"><h3>備考・伝言メモ</h3><div class="memo">'+esc(c.notes)+'</div></div>';
+  return h+'</div>';
+}
+
+function render(){
+  if(!S.user){
+    $app.innerHTML='<div class="login"><h1>砂辺松福テント<br>スマホ版</h1><input type="email" id="em" placeholder="メールアドレス" autocomplete="username"><input type="password" id="pw" placeholder="パスワード" autocomplete="current-password"><button class="btn navy" id="login">ログイン</button><div class="err" id="lerr">'+esc(S.err)+'</div></div>';
+    return;
+  }
+  var newN=S.pj.filter(function(p){return !p.confirmed_at;}).length;
+  var body=S.loading&&!S.pj.length?'<div class="empty">読み込み中…</div>':(S.tab==='new'?viewNew():S.tab==='pj'?viewPj():viewCu());
+  var h='<div class="top"><h1>'+(S.tab==='new'?'🆕 新着案件':S.tab==='pj'?'📋 案件':'👥 顧客')+'</h1><button id="reload">'+(S.loading?'…':'🔄')+'</button><button id="logout">'+esc(who().slice(0,6))+' ⏻</button></div>';
+  if(S.err)h+='<div class="wrap"><div class="err">'+esc(S.err)+'</div></div>';
+  h+=body;
+  h+='<div class="tabs"><button data-tab="new" class="'+(S.tab==='new'?'on':'')+'"><span class="ic">🆕</span>新着'+(newN?'<span class="cnt">'+newN+'</span>':'')+'</button><button data-tab="pj" class="'+(S.tab==='pj'?'on':'')+'"><span class="ic">📋</span>案件</button><button data-tab="cu" class="'+(S.tab==='cu'?'on':'')+'"><span class="ic">👥</span>顧客</button></div>';
+  if(S.openCu){var cc=cuOf(S.openCu);if(cc)h+=sheetCu(cc);}
+  if(S.open){var pp=pjOf(S.open);if(pp)h+=sheetPj(pp);}
+  if(S.cancel){var pc=pjOf(S.cancel.id);if(pc)h+=sheetCancel(pc);}
+  var keepQ=document.activeElement&&document.activeElement.id;
+  var pos=document.activeElement&&document.activeElement.selectionStart;
+  $app.innerHTML=h;
+  if(keepQ==='q'||keepQ==='cq'||keepQ==='cother'){var el=document.getElementById(keepQ);if(el){el.focus();try{el.setSelectionRange(pos,pos);}catch(e){}}}
+}
+
+document.addEventListener('click',async function(e){
+  var t=e.target;
+  function up(sel){return t.closest?t.closest(sel):null;}
+  var el;
+  if(up('#login')){
+    var em=document.getElementById('em').value.trim(),pw=document.getElementById('pw').value;
+    var r=await sb.auth.signInWithPassword({email:em,password:pw});
+    if(r.error){S.err='ログインできませんでした（メールアドレスかパスワードを確認してください）';render();return;}
+    S.err='';S.user=r.data.user;load();return;
+  }
+  if(up('#logout')){if(window.confirm('ログアウトしますか？')){await sb.auth.signOut();S.user=null;S.pj=[];S.cu=[];render();}return;}
+  if(up('#reload')){load();return;}
+  if(el=up('[data-tab]')){S.tab=el.getAttribute('data-tab');S.open=null;S.openCu=null;render();window.scrollTo(0,0);return;}
+  if(el=up('[data-grp]')){S.grp=el.getAttribute('data-grp');S.limit=40;render();return;}
+  if(up('#more')){S.limit+=40;render();return;}
+  if(up('#cmore')){S.climit+=40;render();return;}
+  if(S.cancel){
+    if(up('#docancel')){doCancel();return;}
+    if(up('[data-closecancel]')){S.cancel=null;render();return;}
+    var rr=up('input[name=cr]');if(rr){S.cancel.reason=rr.value;render();return;}
+    return;
+  }
+  if(el=up('[data-st]')){var p=pjOf(el.getAttribute('data-id'));if(p)setStatus(p,el.getAttribute('data-st'));return;}
+  if(el=up('[data-confirm]')){var p2=pjOf(el.getAttribute('data-confirm'));if(p2)confirmPj(p2);return;}
+  if(up('[data-close]')){S.open=null;render();return;}
+  if(up('[data-closecu]')){S.openCu=null;render();return;}
+  if(el=up('[data-pj]')){S.open=el.getAttribute('data-pj');render();return;}
+  if(el=up('[data-cu]')){S.openCu=el.getAttribute('data-cu');render();return;}
+});
+document.addEventListener('input',function(e){
+  var t=e.target;
+  if(t.id==='q'){S.q=t.value;S.limit=40;render();}
+  else if(t.id==='cq'){S.cq=t.value;S.climit=40;render();}
+  else if(t.id==='cother'&&S.cancel){S.cancel.other=t.value;}
+});
+
+(async function init(){
+  var r=await sb.auth.getSession();
+  S.user=r.data&&r.data.session?r.data.session.user:null;
+  render();
+  if(S.user)load();
+})();
+</script>
+</body>
+</html>
