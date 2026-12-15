@@ -2574,7 +2574,7 @@ function DashProgress({pj,setPage,user,mode}){
   </div>);
 }
 
-function DashVisits(){
+function DashVisits({setPage}){
   const [vs,setVs]=useState([]);
   const [cs,setCs]=useState([]);
   const [busy,setBusy]=useState(false);
@@ -2608,7 +2608,7 @@ function DashVisits(){
         <div key={v.id} style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
           <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{fmt(v)}</span>
           <span style={{fontSize:13}}>{v.title}</span>
-          {v.customer_id?<span style={{fontSize:12,color:'#16a34a'}}>→ {cname(v.customer_id)}</span>:<span onClick={()=>setOpen(true)} style={{fontSize:12,color:'#d97706',cursor:'pointer',textDecoration:'underline'}}>未紐づけ（登録・紐づけ）</span>}
+          {v.customer_id?<span onClick={()=>{try{window.__custOpen={id:v.customer_id,name:cname(v.customer_id)};}catch(e){}if(setPage)setPage('customers');}} title="クリックで顧客管理へ" style={{fontSize:13,color:'#16a34a',cursor:'pointer',textDecoration:'underline',padding:'4px 2px'}}>→ {cname(v.customer_id)}</span>:<span onClick={()=>setOpen(true)} style={{fontSize:12,color:'#d97706',cursor:'pointer',textDecoration:'underline'}}>未紐づけ（登録・紐づけ）</span>}
           {v.location&&<span style={{fontSize:12,color:C.textMuted}}>📍{v.location}</span>}
         </div>
       ))}
@@ -2813,7 +2813,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
               ))}
             </div>
         </div>
-      <DashVisits/>
+      <DashVisits setPage={setPage}/>
       <DashProgress pj={pj} setPage={setPage} user={user} mode="top"/>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr',gap:18}}>
@@ -7561,6 +7561,7 @@ function CustomersPage({user}){
   };
   useEffect(()=>{load();},[]);
 
+  useEffect(()=>{let o=null;try{o=window.__custOpen;window.__custOpen=null;}catch(e){}if(o&&o.id){setQ(o.name||'');setOpenId(o.id);}},[]);
   const listOf=c=>pjs.filter(p=>p.customer_id===c.id||(!p.customer_id&&p.customer_name===c.name)).sort((a,b)=>String(b.inquiry_date||'').localeCompare(String(a.inquiry_date||'')));
   const statOf=c=>{
     const l=listOf(c);
