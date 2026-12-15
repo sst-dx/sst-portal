@@ -7509,7 +7509,7 @@ function memoParse(notes){
     return {date:m[1],title:head,staff,recv,body:body.trim()};
   });
 }
-function MemoCards({notes}){
+function MemoCards({notes,onMake}){
   const L=memoParse(notes);
   return(<div style={{display:'flex',flexDirection:'column',gap:8,marginBottom:10}}>
     {L.map((x,i)=>(<div key={i} style={{background:'#fff',border:'1px solid '+C.borderLight,borderLeft:'4px solid '+C.blue,borderRadius:8,padding:'10px 14px'}}>
@@ -7519,6 +7519,7 @@ function MemoCards({notes}){
           <span style={{fontSize:14,fontWeight:700,color:C.navy}}>{x.title}</span>
           {x.staff&&<span style={{fontSize:11,color:C.textSub}}>担当: {x.staff}</span>}
           {x.recv&&<span style={{fontSize:11,color:C.textSub}}>受付: {x.recv}</span>}
+          {onMake&&<button onClick={()=>onMake(x)} style={{marginLeft:'auto',padding:'2px 10px',fontSize:11,fontWeight:700,borderRadius:8,border:'1px solid '+C.blueBorder,background:C.blueLight,color:C.blue,cursor:'pointer'}}>📋 この伝言メモから案件を作る</button>}
         </div>
         {x.body&&<div style={{fontSize:13,lineHeight:1.8,color:C.text,whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{x.body}</div>}
       </>}
@@ -7543,7 +7544,7 @@ function CustomersPage({user}){
   useEffect(()=>{loadFileCounts();},[]);
   const mWho=user?(user.user_metadata?.display_name||user.email||''):'';
   const newMemo=()=>({date:new Date(Date.now()+9*3600000).toISOString().slice(0,10),title:'',staff:'',recv:mWho,body:''});
-  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社',memo:null};
+  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社',memo:null,pj:null};
   const [f,setF]=useState(blank);
   const [baseF,setBaseF]=useState('合計');
   const [sortK,setSortK]=useState('last');
@@ -7583,8 +7584,12 @@ function CustomersPage({user}){
   };
   const openNew=()=>{setF({...blank,memo:newMemo(),base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
   const openEdit=r=>{setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
+  const pjOn=()=>f.pj==null?!!(((f.memo&&f.memo.body)||'').trim()):!!f.pj;
+  const mkProject=async(c,m)=>{const dep=/鉄工/.test(m.staff||'')?'鉄工部':'テント部';const r=await supabase.from('projects').insert({number:'PJ-AUTO',status:'未対応',department:dep,summary:(m.title||'').trim(),customer_name:c.name,customer_id:c.id,priority:'通常',amount:0,cost:0,notes:(m.body||'').trim()||null}).select().single();if(r.error)return r.error.message;supabase.from('project_logs').insert({project_id:r.data.id,actor:mWho,action:'問い合わせを登録',detail:'顧客管理の伝言メモから登録　'+(m.title||'')}).then(()=>{},()=>{});return '';};
+  const makePj=async(c,x)=>{const t=(x.title||'').trim();if(!t){alert('件名のない伝言メモは案件にできません');return;}const ex=await supabase.from('projects').select('number').eq('customer_id',c.id).eq('summary',t);if(ex.data&&ex.data.length&&!confirm('同じ件名の案件（'+ex.data[0].number+'）がすでにあります。もう1件登録しますか？'))return;if(!confirm('「'+c.name+'」の案件として登録します。\n件名：'+t+'\nよろしいですか？'))return;const e=await mkProject(c,x);alert(e?'登録できませんでした: '+e:'案件を登録しました（案件管理で確認できます）');};
   const save=async()=>{
     if(!f.name.trim()){alert('顧客名を入力してください');return;}
+    if(pjOn()&&!(((f.memo&&f.memo.title)||'').trim())){alert('案件として登録するには、伝言メモの「件名（用件）」を入力してください');return;}
     const nm=f.name.trim();
     if(rows.some(r=>r.name===nm&&r.id!==editId)){alert('同じ名前の顧客がすでに登録されています');return;}
     setSaving(true);
@@ -7594,15 +7599,19 @@ function CustomersPage({user}){
       const {data,error}=await supabase.from('customers').update(base).eq('id',editId).select().single();
       if(error){setSaving(false);alert('更新エラー: '+error.message);return;}
       if(old&&old.name!==nm){await supabase.from('projects').update({customer_name:nm}).eq('customer_id',editId);}
+      let pe='';if(pjOn())pe=await mkProject(data,f.memo);
       setSaving(false);
+      if(pjOn())alert(pe?'顧客は更新しましたが、案件の登録に失敗しました: '+pe:'顧客を更新し、案件も登録しました');
       setRows(p=>p.map(x=>x.id===editId?data:x));
       if(old&&old.name!==nm) load();
       setF(blank);setEditId(null);setShow(false);
       return;
     }
     const {data,error}=await supabase.from('customers').insert(base).select().single();
+    if(error){setSaving(false);alert('保存エラー: '+error.message);return;}
+    let pe2='';if(pjOn())pe2=await mkProject(data,f.memo);
     setSaving(false);
-    if(error){alert('保存エラー: '+error.message);return;}
+    if(pjOn())alert(pe2?'顧客は登録しましたが、案件の登録に失敗しました: '+pe2:'顧客と案件を登録しました');
     setRows(p=>[data,...p]);
     setF(blank);setShow(false);
   };
@@ -7653,7 +7662,7 @@ function CustomersPage({user}){
               </tr>
               {isOpen&&<tr><td colSpan={6} style={{...td,background:C.bg,padding:'10px 16px 14px'}}><div style={{position:'sticky',left:0,width:'calc(100vw - 340px)',maxWidth:1000,minWidth:320}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）</div>
-                {r.notes&&<MemoCards notes={r.notes}/>}
+                {r.notes&&<MemoCards notes={r.notes} onMake={x=>makePj(r,x)}/>}
                 {s.list.length===0?<div style={{fontSize:12,color:C.textMuted}}>この顧客の案件はまだありません。</div>:
                 <table style={{width:'100%',borderCollapse:'collapse'}}><tbody>
                   {s.list.map(p=>(<tr key={p.id}>
@@ -7700,6 +7709,7 @@ function CustomersPage({user}){
                   <div><label style={lbl}>受付（受けた人）</label><input style={inp} value={(f.memo&&f.memo.recv)||''} onChange={e=>setF({...f,memo:{...f.memo,recv:e.target.value}})}/></div>
                 </div>
                 <div><label style={lbl}>内容</label><textarea style={{...inp,minHeight:110}} value={(f.memo&&f.memo.body)||''} onChange={e=>setF({...f,memo:{...f.memo,body:e.target.value}})} placeholder="伝言の内容・折り返し先・希望日など"/></div>
+                <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,fontWeight:700,color:C.navy,cursor:'pointer'}}><input type="checkbox" checked={pjOn()} onChange={e=>setF({...f,pj:e.target.checked})}/>この伝言メモは案件として登録する（案件管理にも入ります）</label>
               </div>
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
