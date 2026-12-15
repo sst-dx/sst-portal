@@ -2452,6 +2452,9 @@ function DashProgress({pj,setPage,user,mode}){
   const [sortK,setSortK]=useState('new');
   useEffect(()=>{supabase.from('monthly_targets').select('*').eq('month',ym).maybeSingle().then(({data})=>setTg(data||{}));},[ym]);
   const live=pj.filter(r=>r.status!=='キャンセル');
+  const isIn=r=>r.sales_type==='内部';const sumA=l=>l.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const inMon=live.filter(r=>isIn(r)&&r.status!=='完了'&&(String(r.delivery_date||'').slice(0,7)===ym||!r.delivery_date)).sort((a,b)=>String(a.delivery_date||'9999').localeCompare(String(b.delivery_date||'9999')));
+  const goIn=()=>{try{window.__pjMonth='';window.__pjStatus='';window.__pjType='内部';}catch(e){}setPage('projects');};
   const unMon=pj.filter(r=>r.status==='未対応'&&String(r.inquiry_date||'').slice(0,7)===ym).length;
   const working=pj.filter(r=>DASH_WORKING.includes(r.status)).length;
   const done=pj.filter(r=>r.status==='完了').length;
@@ -2461,7 +2464,7 @@ function DashProgress({pj,setPage,user,mode}){
   const qFirst={};
   qdocs.forEach(d=>{const t=d.created_at?new Date(d.created_at):null;if(!t||isNaN(t))return;const m=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');if(!qFirst[d.project_id]||m<qFirst[d.project_id])qFirst[d.project_id]=m;});
   const qMon=r=>qFirst[r.id]||String(r.inquiry_date||'').slice(0,7);
-  const wonMon=pj.filter(r=>WON_ST.includes(r.status)&&qMon(r)===ym);
+  const wonMon=pj.filter(r=>!isIn(r)&&WON_ST.includes(r.status)&&qMon(r)===ym);
   const dueAmt=wonMon.reduce((a,r)=>a+(Number(r.amount)||0),0);
   const autoFc=dueAmt;
   // 月別の売上（sales の売上日の月で集計）
@@ -2524,7 +2527,7 @@ function DashProgress({pj,setPage,user,mode}){
         <div style={lb}>納品完了</div><div><span style={big}>{done}</span><span style={unit}>件</span></div><div style={sm}>ステータス「完了」の案件</div>
       </div>
       <div style={card}>
-        <div style={lb}>月内に納品予定</div><div><span style={big}>{dueMon.length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(dueAmt)}</div>
+        <div style={lb}>月内に納品予定（お客様）</div><div><span style={big}>{dueMon.filter(r=>!isIn(r)).length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(sumA(dueMon.filter(r=>!isIn(r))))}</div>{dueMon.some(isIn)&&<div style={{...sm,color:'#b91c1c',fontWeight:800}}>{'＋ 内部制作 '+dueMon.filter(isIn).length+'件 ¥'+yen(sumA(dueMon.filter(isIn)))}</div>}
       </div>
       <div style={card}>
         <div style={lb}>{Number(ym.slice(5,7))+'月の売上目標'}</div>
@@ -2556,6 +2559,7 @@ function DashProgress({pj,setPage,user,mode}){
       </div>);})}
     </div>
     </>}
+    {mode!=='top'&&<div style={{...card,marginBottom:14,borderLeft:'6px solid #b91c1c',background:'#fff7f7'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:6}}><div style={{fontSize:14,fontWeight:800,color:'#b91c1c'}}>{(ym===curYm?'今月':mLabel(ym))+'の内部制作（内部売上）'}<span style={{marginLeft:10,fontSize:13}}>{inMon.length+'件　¥'+yen(sumA(inMon))}</span></div><span style={{...lnk,color:'#b91c1c'}} onClick={goIn}>内部制作の一覧へ ›</span></div>{inMon.length===0&&<div style={{fontSize:12,color:C.textMuted,padding:'4px 0'}}>この月の内部制作はありません。案件管理の「＋ 内部制作を登録」から登録できます。</div>}{inMon.map(r=>(<div key={r.id} onClick={()=>openPj(r)} title="クリックで案件を開く" style={{display:'flex',alignItems:'center',gap:12,padding:'7px 4px',borderTop:'1px solid #fecaca',cursor:'pointer',fontSize:13}}><span style={{width:110,flexShrink:0,fontSize:11,color:C.textMuted}}>{r.number||''}</span><b style={{width:120,flexShrink:0,color:'#b91c1c'}}>{r.customer_name||'（依頼部署なし）'}</b><span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:C.text}}>{(r.internal_use?'【'+r.internal_use+'】':'')+(r.summary||'')}</span><span style={{width:90,flexShrink:0,fontSize:11,color:r.delivery_date?C.textSub:'#b91c1c',fontWeight:r.delivery_date?400:700}}>{r.delivery_date?'納品 '+md(r.delivery_date):'日付未定'}</span><span style={{width:100,flexShrink:0,textAlign:'right',fontWeight:800,color:'#b91c1c'}}>{'¥'+yen(r.amount)}</span><span style={{width:110,flexShrink:0,fontSize:11,color:C.textSub,textAlign:'right'}}>{r.status||''}</span></div>))}</div>}
     {mode!=='tent'&&<div style={card}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:8}}>
         <div style={{fontSize:13,fontWeight:800,color:C.navy}}>案件（上位5件）</div>
@@ -2564,10 +2568,10 @@ function DashProgress({pj,setPage,user,mode}){
       {top.length===0&&<div style={{fontSize:12,color:C.textMuted,padding:'10px 0'}}>{sortK==='due'?'納品予定日が入っている案件はまだありません。':'案件がありません。'}</div>}
       {top.map(r=>(<div key={r.id} onClick={()=>openPj(r)} title="クリックで案件を開く" style={{display:'flex',alignItems:'center',gap:12,padding:'8px 4px',borderTop:'1px solid '+C.border,cursor:'pointer',fontSize:13}}>
         <span style={{width:110,flexShrink:0,fontSize:11,color:C.textMuted}}>{r.number||''}</span>
-        <b style={{width:180,flexShrink:0,color:C.navy,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.customer_name||'（顧客名なし）'}</b>
+        <b style={{width:180,flexShrink:0,color:C.navy,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{isIn(r)&&<span style={{background:'#b91c1c',color:'#fff',borderRadius:6,fontSize:10,padding:'1px 6px',marginRight:6}}>内部</span>}{r.customer_name||'（顧客名なし）'}</b>
         <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:C.textSub}}>{r.summary||''}</span>
         <span style={{width:90,flexShrink:0,fontSize:11,color:C.textSub}}>{r.delivery_date?'納品 '+md(r.delivery_date):''}</span>
-        <span style={{width:100,flexShrink:0,textAlign:'right',fontWeight:700,color:C.navy}}>{'¥'+yen(r.amount)}</span>
+        <span style={{width:100,flexShrink:0,textAlign:'right',fontWeight:700,color:isIn(r)?'#b91c1c':C.navy}}>{'¥'+yen(r.amount)}</span>
         <span style={{width:90,flexShrink:0,fontSize:11,color:C.textMuted,textAlign:'right'}}>{r.status||''}</span>
       </div>))}
     </div>}
@@ -2644,7 +2648,7 @@ function DashVisits({setPage}){
 function TentManage({setPage,user}){
   const [pj,setPj]=useState([]);
   const [slr,setSlr]=useState([]);
-  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
+  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date,sales_type,internal_use').then(({data})=>{if(data)setPj(data);});supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
   const now=new Date();
   const months=[...new Set(slr.map(r=>r.sales_month).filter(Boolean))].sort();
   const last=months[months.length-1]||'';
@@ -2675,7 +2679,7 @@ function TentManage({setPage,user}){
 
 function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
   const [pj,setPj]=useState([]);
-  useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
+  useEffect(()=>{const ld=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date,sales_type,internal_use').then(({data})=>{if(data)setPj(data);});ld();const t=setInterval(ld,60000);return()=>clearInterval(t);},[]);
   const [slr,setSlr]=useState([]);
   useEffect(()=>{supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
   const _now=new Date();const _ym=_now.getFullYear()+'-'+String(_now.getMonth()+1).padStart(2,'0');
@@ -7106,9 +7110,12 @@ function ProjectsPage({user}){
   const [show,setShow]=useState(false);
   const [saving,setSaving]=useState(false);
   const DEPTS=['テント部','鉄工部','イベント部'];
+  const IN_DEPTS=['イベント部','本社','屋宜原','鉄工部'];const IN_USES=['イベントで使う','リースに出す','在庫','販売用','その他'];
   const DEPT_COLOR={'テント部':['#1d4ed8','#e0e9fb'],'鉄工部':['#57534e','#ecebe9'],'イベント部':['#7e22ce','#f3e8ff']};
+  const inChip=on=>({padding:'5px 12px',borderRadius:16,border:'1px solid '+(on?'#b91c1c':C.border),background:on?'#b91c1c':'#fff',color:on?'#fff':C.textSub,fontSize:12,fontWeight:700,cursor:'pointer'});
+  const [sType,setSType]=useState(()=>{try{const m=window.__pjType||'';window.__pjType='';return m||'すべて';}catch(e){return 'すべて';}});
   const [dept,setDept]=useState('合計');
-  const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
+  const blank={sales_type:'外部',internal_use:'',department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
   const mapUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);
   const [f,setF]=useState(blank);
   const [newCust,setNewCust]=useState(true);
@@ -7157,13 +7164,16 @@ function ProjectsPage({user}){
   const save=async()=>{
     if(!f.summary.trim()){alert('案件概要を入力してください');return;}
     setSaving(true);
-    let custId=((matchCust(f.customer_name.trim()))||{}).id||null;
-    if(!editId&&!custId&&f.customer_name.trim()&&newCust){
+    const isInF=f.sales_type==='内部';
+    let custId=isInF?null:(((matchCust(f.customer_name.trim()))||{}).id||null);
+    if(!editId&&!isInF&&!custId&&f.customer_name.trim()&&newCust){
       const {data:nc,error:ce}=await supabase.from('customers').insert({name:f.customer_name.trim(),base:'本社',contact_person:f.cp.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null}).select('id,name').single();
       if(ce){setSaving(false);alert('顧客の登録エラー: '+ce.message);return;}
       custId=nc.id;setCustomers(cs=>[...cs,nc]);
     }
     const base={
+      sales_type:isInF?'内部':'外部',
+      internal_use:isInF?((f.internal_use||'').trim()||null):null,
       department:f.department,
       summary:f.summary.trim(),
       customer_name:f.customer_name.trim()||null,
@@ -7181,24 +7191,26 @@ function ProjectsPage({user}){
       setSaving(false);
       if(error){alert('更新エラー: '+error.message);return;}
       const old=rows.find(x=>x.id===editId)||{};
+      if((old.sales_type||'外部')!==base.sales_type)logAct(editId,'種別を変更',(old.sales_type||'外部')+' → '+base.sales_type);
       if((old.hq_staff||'')!==(base.hq_staff||''))logAct(editId,'担当営業を変更',(old.hq_staff||'未選択')+' → '+(base.hq_staff||'未選択'));
       setRows(p=>p.map(x=>x.id===editId?data:x));
       setF(blank);setEditId(null);setShow(false);
       return;
     }
-    const {data,error}=await supabase.from('projects').insert({...base,number:'PJ-AUTO',status:'未対応'}).select().single();
+    const {data,error}=await supabase.from('projects').insert({...base,number:'PJ-AUTO',status:isInF?(base.department==='鉄工部'?'受注/施工待ち鉄工部':'受注/製作待ちテント部'):'未対応'}).select().single();
     setSaving(false);
     if(error){alert('保存エラー: '+error.message);return;}
     setRows(p=>[data,...p]);
-    logAct(data.id,'問い合わせを登録',(base.hq_staff?'担当営業：'+base.hq_staff+'　':'')+base.summary);
+    logAct(data.id,isInF?'内部制作を登録':'問い合わせを登録',(base.hq_staff?'担当営業：'+base.hq_staff+'　':'')+base.summary);
     setF(blank);setNewCust(true);setShow(false);
   };
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  const openInternal=()=>{setF({...blank,sales_type:'内部'});setNewCust(false);setLogs([]);setEditId(null);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
   useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
-  const searched=rows.filter(r=>(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
+  const searched=rows.filter(r=>(sType==='すべて'||(r.sales_type||'外部')===sType)&&(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
   const sumOf=(list,k)=>list.reduce((s,r)=>s+(Number(r[k])||0),0);
   const byDept=d=>searched.filter(r=>(r.department||'テント部')===d);
   const [pSortK,setPSortK]=useState('inquiry_date');const [pSortD,setPSortD]=useState('desc');
@@ -7258,7 +7270,7 @@ function ProjectsPage({user}){
           <div style={{fontSize:22,fontWeight:800,color:C.navy}}>🗂️ 案件管理</div>
           <div style={{fontSize:12,color:C.textSub,marginTop:2}}>案件の登録・編集と一覧</div>
         </div>
-        <button onClick={openNew} style={{padding:'10px 20px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>＋ 新規案件登録</button>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button onClick={openInternal} title="社内の部署から頼まれたテントの製作（内部売上）" style={{padding:'10px 18px',background:'#fff',color:'#b91c1c',border:'2px solid #b91c1c',borderRadius:8,fontSize:14,fontWeight:800,cursor:'pointer'}}>＋ 内部制作を登録</button><button onClick={openNew} style={{padding:'10px 20px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>＋ 新規案件登録</button></div>
       </div>
 
       <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>
@@ -7267,8 +7279,9 @@ function ProjectsPage({user}){
         ))}
       </div>
 
+      <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:12,flexWrap:'wrap'}}><span style={{fontSize:12,color:C.textSub,fontWeight:700,marginRight:2}}>種別</span>{[['すべて','すべて'],['外部','外部（お客様）'],['内部','内部制作']].map(([k,l])=>{const on=sType===k;const col=k==='内部'?'#b91c1c':C.navy;const n=k==='すべて'?rows.length:rows.filter(r=>(r.sales_type||'外部')===k).length;return(<button key={k} onClick={()=>setSType(k)} style={{padding:'5px 14px',borderRadius:16,border:'1px solid '+(on?col:(k==='内部'?'#fca5a5':C.border)),background:on?col:'#fff',color:on?'#fff':(k==='内部'?'#b91c1c':C.textSub),fontSize:13,fontWeight:700,cursor:'pointer'}}>{l}（{n}）</button>);})}</div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:10,marginBottom:12}}>
-        {[[dept+' 案件数',shown.length+' 件',C.navy],[dept+' 見積金額',yen(totAmount),C.blue],[dept+' 原価',yen(totCost),C.amber],[dept+' 粗利',yen(totProfit)+(totAmount>0?'（'+rate+'%）':''),totProfit>=0?C.green:C.red]].filter(x=>showCost||!/原価|粗利/.test(x[0])).map(([l,v,c])=>(
+        {[[dept+' 案件数',shown.length+' 件',C.navy],[dept+' 見積金額',yen(totAmount),C.blue],[dept+' 原価',yen(totCost),C.amber],[dept+' 粗利',yen(totProfit)+(totAmount>0?'（'+rate+'%）':''),totProfit>=0?C.green:C.red],...(shown.some(r=>r.sales_type==='内部')?[['うち内部売上（内部制作）',yen(sumOf(shown.filter(r=>r.sales_type==='内部'),'amount'))+'（'+shown.filter(r=>r.sales_type==='内部').length+'件）','#b91c1c']]:[])].filter(x=>showCost||!/原価|粗利/.test(x[0])).map(([l,v,c])=>(
           <div key={l} style={{background:C.surface,border:'1px solid '+C.border,borderRadius:10,padding:'8px 14px'}}>
             <div style={{fontSize:11,color:C.textSub,fontWeight:700}}>{l}</div>
             <div style={{fontSize:18,fontWeight:800,color:c,marginTop:2}}>{v}</div>
@@ -7319,15 +7332,15 @@ function ProjectsPage({user}){
             {!loading&&shown.length===0&&<tr><td colSpan={showCost?12:10} style={{...td,textAlign:'center',color:C.textMuted,padding:32}}>案件がありません。「＋ 新規案件登録」から追加してください。</td></tr>}
             {shown.map(r=>{
               const pr=(Number(r.amount)||0)-(Number(r.cost)||0);
-              const sc=STATUS_COLOR[r.status]||'#64748b';const dc=DEPT_COLOR[r.department||'テント部']||['#475569','#eef2f7'];
-              return(<tr key={r.id} style={{background:r.status==='完了'?'#f4f5f7':sc+'12',opacity:r.status==='キャンセル'?0.55:1}}>
-                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap',borderLeft:'6px solid '+sc}}>{r.number}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
+              const isIn=r.sales_type==='内部';const sc=STATUS_COLOR[r.status]||'#64748b';const dc=DEPT_COLOR[r.department||'テント部']||['#475569','#eef2f7'];
+              return(<tr key={r.id} style={{background:isIn?'#fef2f2':(r.status==='完了'?'#f4f5f7':sc+'12'),opacity:r.status==='キャンセル'?0.55:1}}>
+                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap',borderLeft:'6px solid '+(isIn?'#b91c1c':sc)}}>{r.number}{isIn&&<div><span style={{display:'inline-block',marginTop:3,padding:'1px 8px',background:'#b91c1c',color:'#fff',borderRadius:8,fontSize:11,fontWeight:800}}>内部制作</span></div>}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><span style={{padding:'2px 9px',borderRadius:10,fontSize:12,fontWeight:800,color:dc[0],background:dc[1]}}>{r.department||'テント部'}</span></td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
-                <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>}</div>}</td>
-                <td style={{...td,minWidth:200}}>{r.priority&&r.priority!=='通常'&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:PRI_COLOR[r.priority]||C.textSub,borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.priority}</span>}{r.summary}</td>
+                <td style={{...td,minWidth:140,fontWeight:700,color:isIn?'#b91c1c':C.navy}}>{isIn&&<div style={{fontSize:10,fontWeight:800,color:'#b91c1c'}}>依頼部署</div>}{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>}</div>}</td>
+                <td style={{...td,minWidth:200}}>{isIn&&r.internal_use&&<span style={{fontSize:11,fontWeight:800,color:'#b91c1c',border:'1px solid #fca5a5',background:'#fff',borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.internal_use}</span>}{r.priority&&r.priority!=='通常'&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:PRI_COLOR[r.priority]||C.textSub,borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.priority}</span>}{r.summary}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}</td>
-                <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{Number(r.amount)?yen(r.amount):'—'}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
+                <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:isIn?'#b91c1c':C.text,fontWeight:isIn?800:400}}>{Number(r.amount)?yen(r.amount):'—'}{isIn&&<div style={{fontSize:10,fontWeight:800}}>内部売上</div>}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
@@ -7366,14 +7379,19 @@ function ProjectsPage({user}){
       {show&&ReactDOM.createPortal(
         <div onClick={()=>!saving&&setShow(false)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
           <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:560,margin:'auto',padding:24}}>
-            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:4}}>{editId?'案件編集':'新規問い合わせ登録'}</div>
+            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:4}}>{editId?'案件編集':(f.sales_type==='内部'?'内部制作の登録':'新規問い合わせ登録')}</div>
             <div style={{fontSize:12,color:C.textMuted,marginBottom:16}}>案件番号：{editId?(rows.find(x=>x.id===editId)||{}).number:'登録時に自動採番（SST年-月日-連番）'}</div>
             <div style={{display:'grid',gap:12}}>
+              <div><label style={lbl}>種別</label><div style={{display:'flex',gap:8}}>{[['外部','外部（お客様の案件）'],['内部','内部制作（社内の部署から）']].map(([k,l])=>{const on=(f.sales_type||'外部')===k;const col=k==='内部'?'#b91c1c':C.navy;return(<button key={k} type="button" onClick={()=>setF({...f,sales_type:k})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(on?col:C.border),background:on?col:'#fff',color:on?'#fff':C.textSub,fontSize:13,fontWeight:700,cursor:'pointer'}}>{l}</button>);})}</div>{f.sales_type==='内部'&&<div style={{fontSize:12,color:'#b91c1c',fontWeight:700,marginTop:6}}>お客様の外部売上とは分けて、内部売上として集計します</div>}</div>
+              {f.sales_type==='内部'&&<div style={{background:'#fef2f2',border:'1px solid #fca5a5',borderRadius:10,padding:'10px 12px',display:'grid',gap:10}}>
+                <div><label style={lbl}>依頼部署</label><div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}}>{IN_DEPTS.map(d=><button key={d} type="button" onClick={()=>setF({...f,customer_name:d})} style={inChip(f.customer_name===d)}>{d}</button>)}</div><input style={inp} value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="例：イベント部"/></div>
+                <div><label style={lbl}>用途</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{IN_USES.map(u=><button key={u} type="button" onClick={()=>setF({...f,internal_use:u})} style={inChip(f.internal_use===u)}>{u}</button>)}</div></div>
+              </div>}
               <div><label style={lbl}>部門</label><div style={{display:'flex',gap:8}}>{DEPTS.map(d=><button key={d} type="button" onClick={()=>setF({...f,department:d})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(f.department===d?C.navy:C.border),background:f.department===d?C.navy:'#fff',color:f.department===d?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer'}}>{d}</button>)}</div></div>
-              <div><label style={lbl}>宛名・顧客名</label><input style={inp} list="cust-list" value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="入力すると登録済みの顧客が候補に出ます"/><datalist id="cust-list">{customers.map(c=><option key={c.id} value={c.name}/>)}</datalist>
+              <div style={{display:f.sales_type==='内部'?'none':'block'}}><label style={lbl}>宛名・顧客名</label><input style={inp} list="cust-list" value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="入力すると登録済みの顧客が候補に出ます"/><datalist id="cust-list">{customers.map(c=><option key={c.id} value={c.name}/>)}</datalist>
                 {f.customer_name.trim()&&matchCust(f.customer_name)&&<div style={{fontSize:12,color:C.green,fontWeight:700,marginTop:4}}>✓ 登録済みの顧客です（過去 {rows.filter(x=>x.customer_id===matchCust(f.customer_name).id).length} 件の案件）</div>}
               </div>
-              {!editId&&f.customer_name.trim()&&!matchCust(f.customer_name)&&<div style={{background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:10,padding:'10px 12px'}}>
+              {!editId&&f.sales_type!=='内部'&&f.customer_name.trim()&&!matchCust(f.customer_name)&&<div style={{background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:10,padding:'10px 12px'}}>
                 <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,color:C.blue,cursor:'pointer'}}><input type="checkbox" checked={newCust} onChange={e=>setNewCust(e.target.checked)}/>新しいお客様として顧客管理にも登録する</label>
                 {newCust&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:8}}>
                   <input style={inp} value={f.cp} onChange={e=>setF({...f,cp:e.target.value})} placeholder="先方の担当者名"/>
@@ -7391,7 +7409,7 @@ function ProjectsPage({user}){
                 {(f.priority!=='通常'||showPri)?<div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>:<div style={{paddingBottom:12}}><span onClick={()=>setShowPri(true)} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>＋ 優先度を設定（いまは通常）</span></div>}
               </div>
               {editId&&<div style={{display:'grid',gridTemplateColumns:showCost?'1fr 1fr':'1fr',gap:12}}>
-                <div><label style={lbl}>見積金額（円）{editId&&quoteMap[editId]>0&&(manualAmt?<span onClick={()=>setManualAmt(false)} style={{fontSize:10,color:C.red,fontWeight:700,marginLeft:6,cursor:'pointer'}}>手入力中（保存すると見積書の金額より優先）／やめる</span>:<span style={{fontSize:10,color:C.blue,fontWeight:700,marginLeft:6}}>見積書から自動　<span onClick={()=>setManualAmt(true)} style={{textDecoration:'underline',cursor:'pointer'}}>手入力にする</span></span>)}</label><input style={inp} readOnly={!!(editId&&quoteMap[editId]>0&&!manualAmt)} inputMode="numeric" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^0-9]/g,'')})}/></div>
+                <div><label style={lbl}>{f.sales_type==='内部'?'内部売上（円）':'見積金額（円）'}{editId&&quoteMap[editId]>0&&(manualAmt?<span onClick={()=>setManualAmt(false)} style={{fontSize:10,color:C.red,fontWeight:700,marginLeft:6,cursor:'pointer'}}>手入力中（保存すると見積書の金額より優先）／やめる</span>:<span style={{fontSize:10,color:C.blue,fontWeight:700,marginLeft:6}}>見積書から自動　<span onClick={()=>setManualAmt(true)} style={{textDecoration:'underline',cursor:'pointer'}}>手入力にする</span></span>)}</label><input style={inp} readOnly={!!(editId&&quoteMap[editId]>0&&!manualAmt)} inputMode="numeric" value={f.amount} onChange={e=>setF({...f,amount:e.target.value.replace(/[^0-9]/g,'')})}/></div>
                 {showCost&&<div><label style={lbl}>原価（円）※仮入力</label><input style={inp} inputMode="numeric" value={f.cost} onChange={e=>setF({...f,cost:e.target.value.replace(/[^0-9]/g,'')})}/></div>}
               </div>}
               <div><label style={lbl}>{editId?'備考':'聞き取りメモ（電話・メールの内容）'}</label><textarea style={{...inp,minHeight:editId?40:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} placeholder={editId?'':'受付で聞いた内容・希望日・場所・連絡のつきやすい時間など'}/></div>
