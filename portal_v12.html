@@ -2582,11 +2582,14 @@ function DashVisits(){
   const [open,setOpen]=useState(false);
   const [qs,setQs]=useState({});
   const [pick,setPick]=useState({});
+  const [nw,setNw]=useState({});
   const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});};
   useEffect(()=>{load();supabase.from('customers').select('id,name').order('name').range(0,4999).then(({data})=>{if(data)setCs(data);});},[]);
   const refresh=async()=>{setBusy(true);setMsg('');try{const {data,error}=await supabase.functions.invoke('sync-calendar',{body:{}});if(error)throw error;setMsg('更新しました（'+(data&&data.total!=null?data.total:'-')+'件）');load();}catch(e){setMsg('更新できませんでした');}setBusy(false);};
   const cname=id=>{const c=cs.find(x=>x.id===id);return c?c.name:'';};
   const link=async(v)=>{const cid=pick[v.id];if(!cid)return;const r=await supabase.from('visits').update({customer_id:cid,matched_by:'manual'}).eq('id',v.id);if(r.error){setMsg('紐づけできませんでした');return;}const al=(v.title||'').trim();if(al)await supabase.from('customer_aliases').upsert({alias:al,customer_id:cid},{onConflict:'alias'});setMsg('紐づけました');load();};
+  const guess=t=>String(t||'').replace(/[\s\u3000]+/g,' ').trim();
+  const addNew=async(v)=>{const nm=guess(nw[v.id]);if(!nm)return;const dup=cs.find(c=>c.name===nm);let cid=dup&&dup.id;if(!cid){const r=await supabase.from('customers').insert({name:nm,base:'本社'}).select('id,name').single();if(r.error||!r.data){setMsg('登録できませんでした');return;}cid=r.data.id;setCs([...cs,r.data].sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja')));}const u=await supabase.from('visits').update({customer_id:cid,matched_by:'manual'}).eq('id',v.id);if(u.error){setMsg('紐づけできませんでした');return;}const al=(v.title||'').trim();if(al)await supabase.from('customer_aliases').upsert({alias:al,customer_id:cid},{onConflict:'alias'});const n={...nw};delete n[v.id];setNw(n);setMsg(dup?'既存の顧客に紐づけました':'新規登録して紐づけました');load();};
   const fmt=v=>{const s=new Date(v.start_at);const w='日月火水木金土'[s.getDay()];const base=(s.getMonth()+1)+'/'+s.getDate()+'('+w+')';return v.all_day?base+' 終日':base+' '+String(s.getHours()).padStart(2,'0')+':'+String(s.getMinutes()).padStart(2,'0');};
   const lim=new Date();lim.setHours(0,0,0,0);lim.setDate(lim.getDate()+2);
   const near=vs.filter(v=>new Date(v.start_at)<lim);
@@ -2605,7 +2608,7 @@ function DashVisits(){
         <div key={v.id} style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
           <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{fmt(v)}</span>
           <span style={{fontSize:13}}>{v.title}</span>
-          {v.customer_id?<span style={{fontSize:12,color:'#16a34a'}}>→ {cname(v.customer_id)}</span>:<span style={{fontSize:12,color:'#d97706'}}>未紐づけ</span>}
+          {v.customer_id?<span style={{fontSize:12,color:'#16a34a'}}>→ {cname(v.customer_id)}</span>:<span onClick={()=>setOpen(true)} style={{fontSize:12,color:'#d97706',cursor:'pointer',textDecoration:'underline'}}>未紐づけ（登録・紐づけ）</span>}
           {v.location&&<span style={{fontSize:12,color:C.textMuted}}>📍{v.location}</span>}
         </div>
       ))}
@@ -2625,6 +2628,12 @@ function DashVisits(){
               {opts.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <button onClick={()=>link(v)} disabled={!pick[v.id]} style={{padding:'4px 10px',fontSize:12,borderRadius:6,border:'1px solid '+C.border,background:C.surface,cursor:'pointer'}}>紐づける</button>
+            {nw[v.id]==null?<button onClick={()=>setNw({...nw,[v.id]:guess(v.title)})} style={{padding:'4px 10px',fontSize:12,borderRadius:6,border:'1px solid '+C.blueBorder,background:C.blueLight,color:C.blue,cursor:'pointer',fontWeight:700}}>＋ 新規顧客として登録</button>:
+              <div style={{display:'flex',gap:6,alignItems:'center',flexBasis:'100%',paddingLeft:118}}>
+                <input value={nw[v.id]} onChange={e=>setNw({...nw,[v.id]:e.target.value})} placeholder="顧客名" style={{padding:'4px 8px',fontSize:12,border:'1px solid '+C.blueBorder,borderRadius:6,width:240}}/>
+                <button onClick={()=>addNew(v)} disabled={!guess(nw[v.id])} style={{padding:'4px 10px',fontSize:12,borderRadius:6,border:'none',background:C.navy,color:'#fff',cursor:'pointer',fontWeight:700}}>登録して紐づける</button>
+                <button onClick={()=>{const n={...nw};delete n[v.id];setNw(n);}} style={{padding:'4px 8px',fontSize:12,borderRadius:6,border:'1px solid '+C.border,background:'#fff',cursor:'pointer'}}>やめる</button>
+              </div>}
           </div>
         );
       })}
