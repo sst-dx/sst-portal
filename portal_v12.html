@@ -7095,7 +7095,7 @@ function QuotesModal({project,user,onClose,onChange}){
 function ProjectsPage({user}){
   const PRIORITIES=['かなり急ぎ','急ぎ','通常','ゆっくり'];
   const STAFF=['砂辺昭伸','仲本清貴','宇栄原裕治','壱清','金城英樹','渡久地宏明','宮城厚子'];
-  const STATUS_COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成済み':'#7c3aed','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
+  const STATUS_COLOR={'未対応':'#c2410c','対応中':'#1d4ed8','見積作成済み':'#6d28d9','現場確認予定':'#0e7490','返答待ち':'#a16207','受注':'#15803d','製作中':'#0f766e','施工中':'#3730a3','完了':'#334155','キャンセル':'#6b7280','受注/製作待ちテント部':'#15803d','受注/施工待ち鉄工部':'#15803d','その他':'#64748b'};
   const STATUSES=['未対応','対応中','見積作成済み','現場確認予定','返答待ち','受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
   const WON=['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了'];
   const PRI_COLOR={'かなり急ぎ':C.red,'急ぎ':C.amber,'通常':C.textSub,'ゆっくり':C.textMuted};
@@ -7106,6 +7106,7 @@ function ProjectsPage({user}){
   const [show,setShow]=useState(false);
   const [saving,setSaving]=useState(false);
   const DEPTS=['テント部','鉄工部','イベント部'];
+  const DEPT_COLOR={'テント部':['#1d4ed8','#e0e9fb'],'鉄工部':['#57534e','#ecebe9'],'イベント部':['#7e22ce','#f3e8ff']};
   const [dept,setDept]=useState('合計');
   const blank={department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
   const mapUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);
@@ -7246,8 +7247,8 @@ function ProjectsPage({user}){
 
   const inp={width:'100%',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,boxSizing:'border-box',fontFamily:'inherit'};
   const lbl={fontSize:12,fontWeight:700,color:C.textSub,marginBottom:4,display:'block'};
-  const th={padding:'10px 12px',textAlign:'left',fontSize:12,fontWeight:700,color:C.textSub,background:C.bg,borderBottom:'1px solid '+C.border,whiteSpace:'nowrap',position:'sticky',top:0,zIndex:2};
-  const td={padding:'10px 12px',fontSize:13,color:C.text,borderBottom:'1px solid '+C.borderLight,verticalAlign:'middle'};
+  const th={padding:'10px 12px',textAlign:'left',fontSize:13,fontWeight:800,color:C.navy,background:'#e6ecf6',borderBottom:'1px solid '+C.border,whiteSpace:'nowrap',position:'sticky',top:0,zIndex:2};
+  const td={padding:'10px 12px',fontSize:14,color:C.text,borderBottom:'1px solid '+C.border,verticalAlign:'middle'};
   const Soon=({children})=>(<span title="フェーズ2で開発予定" style={{display:'inline-flex',alignItems:'center',gap:6,padding:'6px 12px',border:'1px dashed '+C.border,borderRadius:8,fontSize:12,color:C.textMuted,background:C.bg,cursor:'not-allowed'}}>{children}<span style={{fontSize:10,fontWeight:700,color:C.amber,background:C.amberLight,border:'1px solid '+C.amberBorder,borderRadius:10,padding:'1px 7px'}}>フェーズ2</span></span>);
 
   return(
@@ -7318,18 +7319,19 @@ function ProjectsPage({user}){
             {!loading&&shown.length===0&&<tr><td colSpan={showCost?12:10} style={{...td,textAlign:'center',color:C.textMuted,padding:32}}>案件がありません。「＋ 新規案件登録」から追加してください。</td></tr>}
             {shown.map(r=>{
               const pr=(Number(r.amount)||0)-(Number(r.cost)||0);
-              return(<tr key={r.id}>
-                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap'}}>{r.number}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
-                <td style={{...td,whiteSpace:'nowrap'}}>{r.department||'テント部'}</td>
+              const sc=STATUS_COLOR[r.status]||'#64748b';const dc=DEPT_COLOR[r.department||'テント部']||['#475569','#eef2f7'];
+              return(<tr key={r.id} style={{background:r.status==='完了'?'#f4f5f7':sc+'12',opacity:r.status==='キャンセル'?0.55:1}}>
+                <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap',borderLeft:'6px solid '+sc}}>{r.number}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
+                <td style={{...td,whiteSpace:'nowrap'}}><span style={{padding:'2px 9px',borderRadius:10,fontSize:12,fontWeight:800,color:dc[0],background:dc[1]}}>{r.department||'テント部'}</span></td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
                 <td style={{...td,minWidth:140,fontWeight:700,color:C.navy}}>{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>}</div>}</td>
                 <td style={{...td,minWidth:200}}>{r.priority&&r.priority!=='通常'&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:PRI_COLOR[r.priority]||C.textSub,borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.priority}</span>}{r.summary}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}</td>
-                <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.amount)}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
+                <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{Number(r.amount)?yen(r.amount):'—'}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
-                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:12,fontWeight:700,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'4px 8px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{(r.status==='見積作成済み'||r.status==='返答待ち')&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
+                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:13,fontWeight:800,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'5px 10px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{(r.status==='見積作成済み'||r.status==='返答待ち')&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button>{quoteMap[r.id]>0&&<div><ProjectQuoteMailButton project={r}/></div>}</td>
               </tr>);
             })}
