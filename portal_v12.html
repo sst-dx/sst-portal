@@ -160,7 +160,6 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--blue)!im
   body.has-print-modal .print-modal-overlay{position:static!important;display:block!important;width:auto!important;height:auto!important;background:#fff!important;overflow:visible!important;}
   body.has-print-modal .print-modal-scroll{display:block!important;overflow:visible!important;padding:0!important;background:#fff!important;}
   body.has-print-modal .print-modal-box{position:static!important;width:auto!important;max-width:none!important;height:auto!important;padding:4mm 12mm!important;}
-  body.has-print-modal .bill-sheet{zoom:var(--print-zoom,1);}
   @page{
     size:A4 portrait;
     margin:8mm 0;
@@ -1329,18 +1328,25 @@ function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraCont
       if(!window.jspdf)
         await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
 
-      const canvas = await html2canvas(el, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff',
-      });
+      const z0 = el.style.zoom; el.style.zoom = '1';
+      let canvas;
+      try{
+        canvas = await html2canvas(el, {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          backgroundColor: '#ffffff',
+        });
+      } finally { el.style.zoom = z0; }
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
       const imgData = canvas.toDataURL('image/jpeg', 0.92);
       const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = (canvas.height * pdfW) / canvas.width;
-      pdf.addImage(imgData, 'JPEG', 0, 0, pdfW, pdfH);
+      const pageH = pdf.internal.pageSize.getHeight();
+      const sc = (printScale||100) / 100;
+      const imgW = pdfW * sc, imgH = (canvas.height * imgW) / canvas.width, x0 = (pdfW - imgW) / 2;
+      pdf.addImage(imgData, 'JPEG', x0, 0, imgW, imgH);
+      for(let y = -pageH; y > -imgH + 1; y -= pageH){ pdf.addPage(); pdf.addImage(imgData, 'JPEG', x0, y, imgW, imgH); }
       return pdf.output('blob');
     }catch(e){
       console.error('PDF生成エラー:', e);
@@ -1410,7 +1416,7 @@ function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraCont
         <div style={{background:'rgba(255,255,255,0.08)',borderRadius:10,padding:'10px 10px 8px'}}>
           <div style={{fontSize:11,color:'rgba(255,255,255,0.8)',fontWeight:700,marginBottom:6}}>印刷の大きさ</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:4}}>{[100,90,80,70].map(v=>(<button key={v} onClick={()=>setPrintScale(v)} style={{padding:'6px 0',borderRadius:6,border:'none',fontSize:12,fontWeight:700,cursor:'pointer',background:printScale===v?'#fff':'rgba(255,255,255,0.15)',color:printScale===v?'#0f2a5c':'#fff'}}>{v}%</button>))}</div>
-          <div style={{fontSize:10,color:'rgba(255,255,255,0.55)',marginTop:6,lineHeight:1.5}}>1枚に入りきらないときは小さくしてください（印刷にだけ反映）</div>
+          <div style={{fontSize:10,color:'rgba(255,255,255,0.55)',marginTop:6,lineHeight:1.5}}>1枚に入りきらないときは小さくしてください（プレビューと印刷の両方に反映）</div>
         </div>
 
         <div style={{height:1,background:'rgba(255,255,255,0.12)',margin:'4px 0'}}/>
@@ -1443,7 +1449,7 @@ function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraCont
           boxShadow:'0 8px 40px rgba(9,29,66,0.25)',
           padding:'6mm 8mm',height:'fit-content',
         }}>
-          <div ref={printAreaRef} className="bill-sheet" style={{fontFamily:"'Noto Sans JP','Hiragino Kaku Gothic ProN',sans-serif",color:'#000','--print-zoom':printScale/100}}>
+          <div ref={printAreaRef} className="bill-sheet" style={{fontFamily:"'Noto Sans JP','Hiragino Kaku Gothic ProN',sans-serif",color:'#000',zoom:printScale/100}}>
             {children}
           </div>
         </div>
