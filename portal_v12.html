@@ -7270,13 +7270,25 @@ function ProjectsPage({user}){
           <div style={{fontSize:22,fontWeight:800,color:C.navy}}>🗂️ 案件管理</div>
           <div style={{fontSize:12,color:C.textSub,marginTop:2}}>案件の登録・編集と一覧</div>
         </div>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button onClick={openInternal} title="社内の部署から頼まれたテントの製作（内部売上）" style={{padding:'10px 18px',background:'#fff',color:'#b91c1c',border:'2px solid #b91c1c',borderRadius:8,fontSize:14,fontWeight:800,cursor:'pointer'}}>＋ 内部制作を登録</button><button onClick={openNew} style={{padding:'10px 20px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>＋ 新規案件登録</button></div>
       </div>
 
       <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>
         {['合計',...DEPTS].map(d=>(
           <button key={d} onClick={()=>setDept(d)} style={{padding:'8px 22px',borderRadius:20,border:'1px solid '+(dept===d?C.navy:C.border),background:dept===d?C.navy:'#fff',color:dept===d?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer'}}>{d}（{d==='合計'?searched.length:byDept(d).length}）</button>
         ))}
+      </div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
+        <button onClick={openNew} style={{padding:'9px 18px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 新規案件登録</button>
+        <button onClick={openInternal} title="社内の部署から頼まれたテントの製作（内部売上）" style={{padding:'7px 16px',background:'#fff',color:'#b91c1c',border:'2px solid #b91c1c',borderRadius:8,fontSize:14,fontWeight:800,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 内部制作を登録</button>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="案件番号・概要・顧客・担当で検索" style={{...inp,maxWidth:320}}/>
+        <select value={pMonth} onChange={e=>setPMonth(e.target.value)} style={{...inp,width:'auto',maxWidth:180,cursor:'pointer',fontWeight:pMonth!=='全期間'?700:400,color:pMonth!=='全期間'?C.blue:undefined}} title="問い合わせ月で絞り込み">
+          <option value="全期間">問い合わせ月：全期間</option>
+          {pMonths.map(m=><option key={m} value={m}>{'問い合わせ月：'+m.replace('-','年')+'月'}</option>)}
+        </select>
+        <select value={pSortK+':'+pSortD} onChange={e=>{const [k,d]=e.target.value.split(':');setPSortK(k);setPSortD(d);}} style={{...inp,width:'auto',maxWidth:240,cursor:'pointer'}} title="並べ替え">
+          {[['inquiry_date','問合せ日'],['number','案件番号'],['amount','見積金額'],['cost','原価'],['profit','粗利'],['priority','優先度'],['status','ステータス'],['customer_name','顧客'],['hq_staff','本社担当'],['department','部門'],['summary','案件概要']].map(([k,l])=>[<option key={k+'d'} value={k+':desc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（大きい・新しい順）':'（降順）')}</option>,<option key={k+'a'} value={k+':asc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（小さい・古い順）':'（昇順）')}</option>])}
+        </select>
+        <button onClick={()=>setShowKpi(v=>!v)} style={{padding:'6px 14px',border:'1px solid '+(showKpi?C.navy:C.border),borderRadius:8,fontSize:12,fontWeight:700,color:showKpi?'#fff':C.navy,background:showKpi?C.navy:'#fff',cursor:'pointer'}}>📊 KPI・受注率 {showKpi?'▲':'▼'}</button>
       </div>
 
       <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:12,flexWrap:'wrap'}}><span style={{fontSize:12,color:C.textSub,fontWeight:700,marginRight:2}}>種別</span>{[['すべて','すべて'],['外部','外部（お客様）'],['内部','内部制作']].map(([k,l])=>{const on=sType===k;const col=k==='内部'?'#b91c1c':C.navy;const n=k==='すべて'?rows.length:rows.filter(r=>(r.sales_type||'外部')===k).length;return(<button key={k} onClick={()=>setSType(k)} style={{padding:'5px 14px',borderRadius:16,border:'1px solid '+(on?col:(k==='内部'?'#fca5a5':C.border)),background:on?col:'#fff',color:on?'#fff':(k==='内部'?'#b91c1c':C.textSub),fontSize:13,fontWeight:700,cursor:'pointer'}}>{l}（{n}）</button>);})}</div>
@@ -7290,17 +7302,6 @@ function ProjectsPage({user}){
 
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         {[['すべて',shown00.length],...SGROUPS.map(g=>[g[0],shown00.filter(r=>g[1].includes(r.status)).length])].map(([g,n])=>{const on=pStat===g;const urgent=g==='未対応'&&n>0;return(<button key={g} onClick={()=>setPStat(g)} style={{padding:'6px 14px',borderRadius:20,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit',border:'1px solid '+(on?(urgent?C.red:C.navy):(urgent?C.redBorder:C.border)),background:on?(urgent?C.red:C.navy):(urgent?C.redLight:'#fff'),color:on?'#fff':(urgent?C.red:C.navy)}}>{g}（{n}）</button>);})}
-      </div>
-      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
-        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="案件番号・概要・顧客・担当で検索" style={{...inp,maxWidth:320}}/>
-        <select value={pMonth} onChange={e=>setPMonth(e.target.value)} style={{...inp,width:'auto',maxWidth:180,cursor:'pointer',fontWeight:pMonth!=='全期間'?700:400,color:pMonth!=='全期間'?C.blue:undefined}} title="問い合わせ月で絞り込み">
-          <option value="全期間">問い合わせ月：全期間</option>
-          {pMonths.map(m=><option key={m} value={m}>{'問い合わせ月：'+m.replace('-','年')+'月'}</option>)}
-        </select>
-        <select value={pSortK+':'+pSortD} onChange={e=>{const [k,d]=e.target.value.split(':');setPSortK(k);setPSortD(d);}} style={{...inp,width:'auto',maxWidth:240,cursor:'pointer'}} title="並べ替え">
-          {[['inquiry_date','問合せ日'],['number','案件番号'],['amount','見積金額'],['cost','原価'],['profit','粗利'],['priority','優先度'],['status','ステータス'],['customer_name','顧客'],['hq_staff','本社担当'],['department','部門'],['summary','案件概要']].map(([k,l])=>[<option key={k+'d'} value={k+':desc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（大きい・新しい順）':'（降順）')}</option>,<option key={k+'a'} value={k+':asc'}>{'並べ替え：'+l+(['amount','cost','profit','inquiry_date','number'].includes(k)?'（小さい・古い順）':'（昇順）')}</option>])}
-        </select>
-        <button onClick={()=>setShowKpi(v=>!v)} style={{padding:'6px 14px',border:'1px solid '+(showKpi?C.navy:C.border),borderRadius:8,fontSize:12,fontWeight:700,color:showKpi?'#fff':C.navy,background:showKpi?C.navy:'#fff',cursor:'pointer'}}>📊 KPI・受注率 {showKpi?'▲':'▼'}</button>
       </div>
 
       {err&&<div style={{background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:12,borderRadius:8,marginBottom:12,fontSize:13}}>{err}</div>}
