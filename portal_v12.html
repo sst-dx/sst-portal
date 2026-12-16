@@ -2578,8 +2578,13 @@ function DashProgress({pj,setPage,user,mode}){
   </div>);
 }
 
+function SV_parts(iso){if(!iso)return ['',''];const d=new Date(iso);const p=n=>String(n).padStart(2,'0');return [d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),(d.getHours()||d.getMinutes())?p(d.getHours())+':'+p(d.getMinutes()):''];}
+function SV_iso(d,t){return d?new Date(d+'T'+(t||'00:00')).toISOString():null;}
+function SV_label(iso){if(!iso)return '';const d=new Date(iso);const w='日月火水木金土'[d.getDay()];return (d.getMonth()+1)+'/'+d.getDate()+'('+w+')'+((d.getHours()||d.getMinutes())?' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'):'');}
+
 function DashVisits({setPage}){
   const [vs,setVs]=useState([]);
+  const [pv,setPv]=useState([]);
   const [cs,setCs]=useState([]);
   const [busy,setBusy]=useState(false);
   const [msg,setMsg]=useState('');
@@ -2587,7 +2592,7 @@ function DashVisits({setPage}){
   const [qs,setQs]=useState({});
   const [pick,setPick]=useState({});
   const [nw,setNw]=useState({});
-  const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});};
+  const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});supabase.from('projects').select('id,number,customer_name,summary,status,site_visit_at,address').gte('site_visit_at',d.toISOString()).neq('status','キャンセル').order('site_visit_at').then(({data})=>{if(data)setPv(data);});};
   useEffect(()=>{load();supabase.from('customers').select('id,name').order('name').range(0,4999).then(({data})=>{if(data)setCs(data);});},[]);
   const refresh=async()=>{setBusy(true);setMsg('');try{const {data,error}=await supabase.functions.invoke('sync-calendar',{body:{}});if(error)throw error;setMsg('更新しました（'+(data&&data.total!=null?data.total:'-')+'件）');load();}catch(e){setMsg('更新できませんでした');}setBusy(false);};
   const cname=id=>{const c=cs.find(x=>x.id===id);return c?c.name:'';};
@@ -2597,6 +2602,8 @@ function DashVisits({setPage}){
   const fmt=v=>{const s=new Date(v.start_at);const w='日月火水木金土'[s.getDay()];const base=(s.getMonth()+1)+'/'+s.getDate()+'('+w+')';return v.all_day?base+' 終日':base+' '+String(s.getHours()).padStart(2,'0')+':'+String(s.getMinutes()).padStart(2,'0');};
   const lim=new Date();lim.setHours(0,0,0,0);lim.setDate(lim.getDate()+2);
   const near=vs.filter(v=>new Date(v.start_at)<lim);
+  const nearP=pv.filter(p=>new Date(p.site_visit_at)<lim);
+  const items=[...near.map(v=>({at:v.start_at,v})),...nearP.map(p=>({at:p.site_visit_at,p}))].sort((a,b)=>new Date(a.at)-new Date(b.at));
   const unl=vs.filter(v=>!v.customer_id);
   return (
     <div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:'1px solid '+C.border,marginBottom:20}}>
@@ -2607,8 +2614,16 @@ function DashVisits({setPage}){
           <button onClick={refresh} disabled={busy} style={{padding:'6px 12px',borderRadius:8,border:'1px solid '+C.border,background:C.surface,cursor:'pointer',fontSize:12}}>{busy?'更新中…':'いま更新'}</button>
         </div>
       </div>
-      {near.length===0&&<div style={{fontSize:13,color:C.textMuted,marginTop:10}}>今日・明日の訪問予定はありません</div>}
-      {near.map(v=>(
+      {items.length===0&&<div style={{fontSize:13,color:C.textMuted,marginTop:10}}>今日・明日の訪問予定はありません</div>}
+      {items.map(({v,p})=>p?(
+        <div key={'p'+p.id} onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="クリックで案件を開く" style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap',cursor:'pointer'}}>
+          <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{SV_label(p.site_visit_at)}</span>
+          <span style={{fontSize:11,fontWeight:800,color:'#fff',background:'#0e7490',borderRadius:6,padding:'1px 7px'}}>現場確認</span>
+          <span style={{fontSize:13,fontWeight:700,color:C.navy}}>{p.customer_name||'（顧客名なし）'}</span>
+          <span style={{fontSize:13}}>{p.summary||''}</span>
+          {p.address&&<span style={{fontSize:12,color:C.textMuted}}>📍{p.address}</span>}
+        </div>
+      ):(
         <div key={v.id} style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
           <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{fmt(v)}</span>
           <span style={{fontSize:13}}>{v.title}</span>
@@ -7115,7 +7130,7 @@ function ProjectsPage({user}){
   const inChip=on=>({padding:'5px 12px',borderRadius:16,border:'1px solid '+(on?'#b91c1c':C.border),background:on?'#b91c1c':'#fff',color:on?'#fff':C.textSub,fontSize:12,fontWeight:700,cursor:'pointer'});
   const [sType,setSType]=useState(()=>{try{const m=window.__pjType||'';window.__pjType='';return m||'すべて';}catch(e){return 'すべて';}});
   const [dept,setDept]=useState('合計');
-  const blank={sales_type:'外部',internal_use:'',department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
+  const blank={sales_type:'外部',internal_use:'',visit_d:'',visit_t:'',department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
   const mapUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);
   const [f,setF]=useState(blank);
   const [newCust,setNewCust]=useState(true);
@@ -7173,6 +7188,7 @@ function ProjectsPage({user}){
     }
     const base={
       sales_type:isInF?'内部':'外部',
+      site_visit_at:SV_iso(f.visit_d,f.visit_t),
       internal_use:isInF?((f.internal_use||'').trim()||null):null,
       department:f.department,
       summary:f.summary.trim(),
@@ -7207,7 +7223,7 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
   const openInternal=()=>{setF({...blank,sales_type:'内部'});setNewCust(false);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
   useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(sType==='すべて'||(r.sales_type||'外部')===sType)&&(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
@@ -7220,7 +7236,8 @@ function ProjectsPage({user}){
   const shown0=pStat==='すべて'?shown00:shown00.filter(r=>grpOf(pStat).includes(r.status));
   const shown=[...shown0].sort((a,b)=>{const x=pv(a),y=pv(b);if(x===y)return String(b.number||'').localeCompare(String(a.number||''));if(x===''||x===-1)return 1;if(y===''||y===-1)return -1;const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'ja');return pSortD==='asc'?c:-c;});
   const [showKpi,setShowKpi]=useState(false);
-  const [cancelFor,setCancelFor]=useState(null);const [dueFor,setDueFor]=useState(null);const [dueVal,setDueVal]=useState('');const [cReason,setCReason]=useState('');const [cOther,setCOther]=useState('');
+  const [cancelFor,setCancelFor]=useState(null);const [dueFor,setDueFor]=useState(null);const [dueVal,setDueVal]=useState('');const [visitFor,setVisitFor]=useState(null);const [visitD,setVisitD]=useState('');const [visitT,setVisitT]=useState('');
+  const askVisit=r=>{const pr=SV_parts(r.site_visit_at);setVisitD(pr[0]);setVisitT(pr[1]);setVisitFor(r);};const [cReason,setCReason]=useState('');const [cOther,setCOther]=useState('');
   const setStatus=async(r,st)=>{
     if(st==='キャンセル'&&r.status!=='キャンセル'){setCReason('');setCOther('');setCancelFor(r);return;}
     if(st==='受注'&&(r.status==='見積作成済み'||r.status==='返答待ち')&&!window.confirm((r.customer_name||'')+'「'+(r.summary||'')+'」を「受注」にしますか？'))return;
@@ -7229,6 +7246,7 @@ function ProjectsPage({user}){
     logAct(r.id,st==='受注'?'受注':'ステータス変更',(r.status||'')+' → '+st);
     setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,status:st}:x));
     if(['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中'].includes(st)&&!r.delivery_date){setDueVal('');setDueFor({...r,status:st});}
+    if(st==='現場確認予定')askVisit({...r,status:st});
   };
   const saveDue=async()=>{
     const r=dueFor;if(!r||!dueVal)return;
@@ -7236,6 +7254,14 @@ function ProjectsPage({user}){
     if(error){setErr('納品予定日の保存でエラー: '+error.message);return;}
     logAct(r.id,'納品予定日を設定',dueVal);
     setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,delivery_date:dueVal}:x));setDueFor(null);
+  };
+  const saveVisit=async()=>{
+    const r=visitFor;if(!r||!visitD)return;
+    const iso=SV_iso(visitD,visitT);
+    const {error}=await supabase.from('projects').update({site_visit_at:iso}).eq('id',r.id);
+    if(error){setErr('現場確認の日時の保存でエラー: '+error.message);return;}
+    logAct(r.id,'現場確認の日時を設定',SV_label(iso));
+    setErr('');setRows(rs=>rs.map(x=>x.id===r.id?{...x,site_visit_at:iso}:x));setVisitFor(null);
   };
   const doCancel=async()=>{
     const r=cancelFor;if(!r||!cReason)return;
@@ -7353,7 +7379,7 @@ function ProjectsPage({user}){
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:salesMap[r.id]?C.green:C.textMuted,fontWeight:salesMap[r.id]?700:400}}>{salesMap[r.id]?yen(salesMap[r.id]):'-'}</td>
-                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:13,fontWeight:800,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'5px 10px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{(r.status==='見積作成済み'||r.status==='返答待ち')&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
+                <td style={td}><select value={r.status||''} onChange={e=>setStatus(r,e.target.value)} style={{fontSize:13,fontWeight:800,color:'#fff',background:STATUS_COLOR[r.status]||C.textMuted,border:'none',borderRadius:12,padding:'5px 10px',cursor:'pointer',fontFamily:'inherit'}}>{(STATUSES.includes(r.status)||!r.status?STATUSES:[r.status,...STATUSES]).map(st=><option key={st} value={st} style={{color:'#000',background:'#fff'}}>{st}</option>)}</select>{r.status==='現場確認予定'&&<div onClick={()=>askVisit(r)} title="クリックで日時を入れる・変える" style={{marginTop:4,fontSize:12,fontWeight:800,color:r.site_visit_at?'#0e7490':C.red,cursor:'pointer',whiteSpace:'nowrap'}}>{r.site_visit_at?'📅 '+SV_label(r.site_visit_at):'📅 日時を入れる'}</div>}{(r.status==='見積作成済み'||r.status==='返答待ち')&&<div style={{display:'flex',gap:4,marginTop:4}}><button onClick={()=>setStatus(r,'受注')} style={{padding:'2px 10px',border:'1px solid #0e8f5a',background:'#ecfdf5',color:'#0e8f5a',borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>受注</button><button onClick={()=>setStatus(r,'キャンセル')} style={{padding:'2px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:11,fontWeight:800,cursor:'pointer'}}>キャンセル</button></div>}{r.status==='キャンセル'&&r.cancel_reason&&<div style={{fontSize:10,color:C.textMuted,marginTop:3,maxWidth:140}}>{'理由：'+r.cancel_reason}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><button onClick={()=>setQuotesFor(r)} title="システムで作った見積書を紐づけ（金額を自動反映）" style={{padding:'5px 10px',border:'1px solid '+(quoteMap[r.id]?C.blueBorder:C.border),background:quoteMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:quoteMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📄{quoteMap[r.id]?' '+quoteMap[r.id]:''}</button><button onClick={()=>setFilesFor({col:'project_id',id:r.id,label:(r.number||'')+'　'+(r.customer_name||'')+'　'+(r.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'5px 10px',border:'1px solid '+(fileMap[r.id]?C.blueBorder:C.border),background:fileMap[r.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[r.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap',marginRight:6}}>📎{fileMap[r.id]?' '+fileMap[r.id]:''}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 12px',border:'1px solid '+C.border,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',whiteSpace:'nowrap'}}>編集</button>{quoteMap[r.id]>0&&<div><ProjectQuoteMailButton project={r}/></div>}</td>
               </tr>);
             })}
@@ -7369,6 +7395,18 @@ function ProjectsPage({user}){
           </tr></tfoot>}
         </table>
       </div>
+      {visitFor&&<div onClick={()=>setVisitFor(null)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,0.35)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:1000}}>
+        <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:12,padding:'20px 22px',width:400,maxWidth:'92vw',boxShadow:'0 10px 30px rgba(0,0,0,0.2)'}}>
+          <div style={{fontSize:15,fontWeight:800,color:C.navy,marginBottom:4}}>現場確認の日時</div>
+          <div style={{fontSize:12,color:C.textSub,marginBottom:12}}>{(visitFor.customer_name||'')+'　'+(visitFor.summary||'')}</div>
+          <div style={{display:'flex',gap:8}}><input type="date" autoFocus value={visitD} onChange={e=>setVisitD(e.target.value)} style={{flex:'1 1 60%',boxSizing:'border-box',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:15}}/><input type="time" value={visitT} onChange={e=>setVisitT(e.target.value)} style={{flex:'1 1 40%',boxSizing:'border-box',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:15}}/></div>
+          <div style={{fontSize:11,color:C.textMuted,marginTop:6}}>ダッシュボードの「今日・明日の訪問」に出ます。時間が決まっていなければ日付だけで大丈夫です。</div>
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
+            <button onClick={()=>setVisitFor(null)} style={{padding:'7px 14px',background:'#fff',color:C.textSub,border:'1px solid '+C.border,borderRadius:8,fontSize:13,cursor:'pointer'}}>あとで</button>
+            <button onClick={saveVisit} disabled={!visitD} style={{padding:'7px 14px',background:visitD?'#0e7490':C.textMuted,color:'#fff',border:'none',borderRadius:8,fontSize:13,fontWeight:700,cursor:visitD?'pointer':'not-allowed'}}>保存する</button>
+          </div>
+        </div>
+      </div>}
       {dueFor&&<div onClick={()=>setDueFor(null)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,0.35)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:1000}}>
         <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:12,padding:'20px 22px',width:380,maxWidth:'92vw',boxShadow:'0 10px 30px rgba(0,0,0,0.2)'}}>
           <div style={{fontSize:15,fontWeight:800,color:C.navy,marginBottom:4}}>納品予定日を入れてください</div>
@@ -7426,6 +7464,7 @@ function ProjectsPage({user}){
                 {(editId||f.sales_type==='内部')&&<div><label style={lbl}>{f.sales_type==='内部'&&!editId?'いつまでに必要か':'納品予定日'}</label><input type="date" style={inp} value={f.delivery_date||''} onChange={e=>setF({...f,delivery_date:e.target.value})}/></div>}
                 <div><label style={lbl}>住所（現場・納品先）{(f.address||'').trim()&&<a href={mapUrl(f.address.trim())} target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:C.blue,fontWeight:700,marginLeft:8}}>地図を開く</a>}</label><input style={inp} value={f.address||''} onChange={e=>setF({...f,address:e.target.value})} placeholder="例：沖縄県中頭郡北谷町砂辺…"/></div>
               </div>
+              {editId&&(((rows.find(x=>x.id===editId)||{}).status==='現場確認予定')||f.visit_d)&&<div><label style={lbl}>現場確認の日時</label><div style={{display:'flex',gap:8}}><input type="date" style={{...inp,flex:'1 1 60%'}} value={f.visit_d||''} onChange={e=>setF({...f,visit_d:e.target.value})}/><input type="time" style={{...inp,flex:'1 1 40%'}} value={f.visit_t||''} onChange={e=>setF({...f,visit_t:e.target.value})}/></div></div>}
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,alignItems:'end'}}>
                 <div><label style={lbl}>担当営業</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
                 {(f.priority!=='通常'||showPri)?<div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>:<div style={{paddingBottom:12}}><span onClick={()=>setShowPri(true)} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>＋ 優先度を設定（いまは通常）</span></div>}
