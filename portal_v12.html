@@ -3182,7 +3182,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               await writeDocLog({docId:editDocData.id,newDocId:inserted?.id,action:'再発行',label:((customerName||'')+' '+(projectName||'')).trim(),changes:ch});
             }
             const isInv=docType==='invoice';
-            const lk=await linkQuoteToProject({customer:customerName,custInfo,subject:projectName||((customerName||'')+' リース'),label:'リース見積り',docLabel:isInv?'リース請求書':'リース見積書',amount:total,docId:inserted?.id,choice:quoteLink,user:u,dept:'制作部',invoice:isInv});
+            const lk=await linkQuoteToProject({customer:customerName,custInfo,subject:projectName||((customerName||'')+' リース'),label:'リース見積り',docLabel:isInv?'リース請求書':'リース見積書',amount:total,docId:inserted?.id,choice:quoteLink,user:u,dept:'テント部',invoice:isInv});
             if(lk&&lk.error){setQuoteMsg('⚠ 案件への紐づけに失敗: '+lk.error);}
           else if(lk&&lk.pid){setQuoteMsg('✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+(isInv?'請求書':'見積書')+'を紐づけました');}
             return true;
@@ -3232,7 +3232,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               <div style={{display:'grid',gap:6}}>
                 <div>
                   <div style={{fontSize:10,color:'var(--text-sub)',marginBottom:2,fontWeight:700}}>宛名</div>
-                  <CustomerPickBox compact value={customerName} onChange={setCustomerName} info={custInfo} onInfo={setCustInfo} inputStyle={{...inp,fontSize:12,padding:'5px 9px'}} side={<HonorificSelect value={customerHonorific} onChange={setCustomerHonorific}/>}><QuoteLinkBox light customer={customerName} state={quoteLink} onState={setQuoteLink} dept="制作部" initPid={editDocData?.project_id||''} reissue={!!editDocData}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox>
+                  <CustomerPickBox compact value={customerName} onChange={setCustomerName} info={custInfo} onInfo={setCustInfo} inputStyle={{...inp,fontSize:12,padding:'5px 9px'}} side={<HonorificSelect value={customerHonorific} onChange={setCustomerHonorific}/>}><QuoteLinkBox light customer={customerName} state={quoteLink} onState={setQuoteLink} dept="テント部" initPid={editDocData?.project_id||''} reissue={!!editDocData}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox>
                 </div>
                 <div>
                   <div style={{fontSize:10,color:'var(--text-sub)',marginBottom:2,fontWeight:700}}>現場名</div>
