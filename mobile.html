@@ -202,7 +202,7 @@ function sheetPj(p){
   var addr=p.address||(c&&c.address)||'';
   var h='<div class="sheetbg" data-close="1"></div><div class="sheet"><button class="x" data-close="1">✕</button>';
   h+='<div class="num">'+esc(p.number||'')+' ・ '+esc(p.department||'テント部')+'</div><h2>'+esc(p.customer_name||'（顧客未設定）')+'</h2><div style="font-size:16px">'+esc(p.summary||'')+'</div>';
-  h+='<div class="meta" style="margin-top:8px">問い合わせ '+esc(p.inquiry_date||'-')+(p.delivery_date?' ・ 納品予定 '+esc(p.delivery_date):'')+(p.amount?' ・ '+yen(p.amount):'')+(p.priority?' ・ '+esc(p.priority):'')+'</div>';
+  h+='<div class="meta" style="margin-top:8px">問い合わせ '+esc(p.inquiry_date||'-')+(p.delivery_date?(p.department==='制作部'?' ・ 本番・納期 ':' ・ 納品予定 ')+esc(p.delivery_date):'')+(p.amount?' ・ '+yen(p.amount):'')+(p.priority?' ・ '+esc(p.priority):'')+'</div>';
   if(p.status==='現場確認予定'||p.site_visit_at)h+='<div class="meta" data-setvisit="'+esc(p.id)+'" style="margin-top:6px;color:#0e7490;font-weight:800;font-size:15px">📅 現場確認：'+(p.site_visit_at?esc(svLabel(p.site_visit_at)):'日時未定')+'（タップで入れる・変える）</div>';
   if(p.status==='キャンセル'&&p.cancel_reason)h+='<div class="meta" style="color:#c0392b">キャンセル理由：'+esc(p.cancel_reason)+'</div>';
   h+='<div class="sec"><div class="acts">';
@@ -223,7 +223,7 @@ function sheetPj(p){
 function sheetDt(p){
   var c=S.dt;var vis=c.kind==='visit';
   var st='width:100%;box-sizing:border-box;font-size:17px;padding:12px;border:1px solid #cfd8e6;border-radius:12px;margin-bottom:8px;background:#fff';
-  var h='<div class="sheetbg" data-closedt="1"></div><div class="sheet"><button class="x" data-closedt="1">✕</button><h2>'+(vis?'現場確認の日時':'納品予定日')+'</h2><div class="meta">'+esc(p.customer_name||'')+' / '+esc(p.summary||'')+'</div><div class="sec">';
+  var h='<div class="sheetbg" data-closedt="1"></div><div class="sheet"><button class="x" data-closedt="1">✕</button><h2>'+(vis?'現場確認の日時':(p.department==='制作部'?'本番日・納期':'納品予定日'))+'</h2><div class="meta">'+esc(p.customer_name||'')+' / '+esc(p.summary||'')+'</div><div class="sec">';
   h+='<input type="date" id="dtd" value="'+esc(c.d)+'" style="'+st+'">';
   if(vis)h+='<input type="time" id="dtt" value="'+esc(c.t)+'" style="'+st+'">';
   h+='<div class="meta">'+(vis?'パソコンのダッシュボード「今日・明日の訪問」に出ます。時間が決まっていなければ日付だけで大丈夫です。':'まだ決まっていなければ「あとで」で閉じてください。')+'</div></div>';
