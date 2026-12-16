@@ -4312,7 +4312,7 @@ function CustomerPickBox({value,onChange,info,onInfo,children}){
             </div>))}
           </div>}
           <div style={{fontSize:11,color:C.textMuted,marginTop:5}}>{v&&!list.length?'顧客管理に見つかりません。下に連絡先を入れておくと、見積書を発行するときに新しいお客様として一緒に登録されます。':'顧客管理に登録済みのお客様から選べます。見つからなければ、そのまま名前を入力してください。'}</div>
-          {v&&onInfo&&<div style={{marginTop:10,padding:'10px 12px',background:C.bg,border:'1px dashed '+C.border,borderRadius:8}}>
+          {v&&onInfo&&!list.length&&<div style={{marginTop:10,padding:'10px 12px',background:C.bg,border:'1px dashed '+C.border,borderRadius:8}}>
             <div style={{fontSize:12,fontWeight:800,color:C.navy,marginBottom:6}}>新しいお客様の情報（わかる分だけでOK）</div>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
               {[['contact_person','担当者名'],['phone','電話番号'],['email','メールアドレス'],['address','住所']].map(([k,l])=>(<input key={k} value={(info||{})[k]||''} onChange={e=>onInfo({...(info||{}),[k]:e.target.value})} placeholder={l} style={{boxSizing:'border-box',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:7,fontSize:13,gridColumn:k==='address'?'1 / span 2':undefined}}/>))}
