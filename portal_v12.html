@@ -4228,8 +4228,8 @@ async function linkQuoteToProject(o){
       const {data:cs}=await supabase.from('customers').select('id,name');
       let c=(cs||[]).find(x=>nz(x.name)===nz(name));
       let newCust=false;
-      if(!c&&ch.regCust){const r=await supabase.from('customers').insert({name,base:'本社'}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
-      const r=await supabase.from('projects').insert({department:o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成済み',number:'PJ-AUTO'}).select('id,number').single();
+      if(!c&&ch.regCust){const ci=o.custInfo||{};const extra={};['contact_person','phone','email','address'].forEach(k=>{const v=String(ci[k]||'').trim();if(v)extra[k]=v;});const r=await supabase.from('customers').insert({name,base:'本社',...extra}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
+      const r=await supabase.from('projects').insert({department:o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,address:String((o.custInfo||{}).address||'').trim()||null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成済み',number:'PJ-AUTO'}).select('id,number').single();
       if(r.error)return {error:r.error.message};
       pid=r.data.id;number=r.data.number;created=true;
       await log(pid,'見積書から案件を作成',(newCust?'新規顧客も登録　':'')+(o.subject||o.label||'')+'　（ステータス：見積作成済み・自動）');
@@ -4247,7 +4247,7 @@ async function linkQuoteToProject(o){
   }catch(e){return {error:String(e&&e.message||e)};}
 }
 
-function QuoteLinkBox({customer,state,onState}){
+function QuoteLinkBox({customer,state,onState,light}){
   const [cs,setCs]=useState([]);
   const [pj,setPj]=useState([]);
   const nz=s=>String(s||'').replace(/[\s　]/g,'');
@@ -4260,8 +4260,8 @@ function QuoteLinkBox({customer,state,onState}){
   if(!name)return null;
   const m=cs.find(c=>nz(c.name)===nz(name));
   const open=m?pj.filter(p=>(p.customer_id===m.id||nz(p.customer_name)===nz(name))&&!['完了','キャンセル'].includes(p.status)):[];
-  const box={marginTop:8,padding:'8px 10px',background:'rgba(255,255,255,0.12)',borderRadius:8,fontSize:12,color:'#fff'};
-  const sel={marginTop:4,width:'100%',padding:'6px 8px',borderRadius:6,border:'none',fontSize:12,fontFamily:'inherit',color:'#0f2a5c',background:'#fff'};
+  const box=light?{marginTop:10,padding:'10px 12px',background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:8,fontSize:13,color:C.navy}:{marginTop:8,padding:'8px 10px',background:'rgba(255,255,255,0.12)',borderRadius:8,fontSize:12,color:'#fff'};
+  const sel={marginTop:4,width:'100%',padding:light?'8px 10px':'6px 8px',borderRadius:6,border:light?'1px solid '+C.border:'none',fontSize:light?13:12,fontFamily:'inherit',color:'#0f2a5c',background:'#fff'};
   return(
     <div style={box}>
       {m?<div>
@@ -4283,6 +4283,48 @@ function QuoteLinkBox({customer,state,onState}){
   );
 }
 
+function CustomerPickBox({value,onChange,info,onInfo,children}){
+  const [cs,setCs]=useState([]);
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{supabase.from('customers').select('id,name,kana,contact_person,phone,address').order('name').range(0,4999).then(({data})=>setCs(data||[]));},[]);
+  const nz=s=>String(s||'').replace(/[\s　]/g,'').toLowerCase();
+  const v=(value||'').trim();
+  const hit=v?cs.find(c=>nz(c.name)===nz(v)):null;
+  const q=nz(v);
+  const list=q?cs.filter(c=>[c.name,c.kana,c.contact_person,c.phone].some(x=>nz(x).includes(q))).slice(0,8):[];
+  return(
+    <div style={{background:C.surface,border:'1px solid '+(hit?C.greenBorder:C.border),borderRadius:12,padding:'12px 16px',marginBottom:16}}>
+      <div style={{fontSize:13,fontWeight:800,color:C.navy,marginBottom:6}}>👥 お客様（見積書の宛名）</div>
+      {hit?(
+        <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+          <span style={{fontSize:16,fontWeight:800,color:C.navy}}>{hit.name}</span>
+          <span style={{fontSize:12,color:C.green,fontWeight:700}}>✓ 顧客管理に登録済み</span>
+          {(hit.contact_person||hit.phone)&&<span style={{fontSize:12,color:C.textSub}}>{[hit.contact_person&&('担当 '+hit.contact_person),hit.phone].filter(Boolean).join('　')}</span>}
+          <button onClick={()=>{onChange('');setOpen(true);}} style={{marginLeft:'auto',padding:'5px 12px',border:'1px solid '+C.border,borderRadius:8,background:'#fff',fontSize:12,cursor:'pointer'}}>選び直す</button>
+        </div>
+      ):(
+        <div style={{position:'relative'}}>
+          <input value={value||''} onChange={e=>{onChange(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),200)} placeholder="会社名・担当者・電話番号で検索して選ぶ" style={{width:'100%',boxSizing:'border-box',padding:'10px 12px',border:'1px solid '+C.border,borderRadius:8,fontSize:14}}/>
+          {open&&list.length>0&&<div style={{position:'absolute',left:0,right:0,top:'100%',marginTop:4,background:'#fff',border:'1px solid '+C.border,borderRadius:8,boxShadow:'0 8px 24px rgba(15,42,92,0.15)',zIndex:50,maxHeight:320,overflowY:'auto'}}>
+            {list.map(c=>(<div key={c.id} onMouseDown={e=>{e.preventDefault();onChange(c.name);setOpen(false);}} style={{padding:'9px 12px',borderBottom:'1px solid '+C.borderLight,cursor:'pointer'}}>
+              <div style={{fontSize:14,fontWeight:700,color:C.navy}}>{c.name}</div>
+              {(c.contact_person||c.phone||c.address)&&<div style={{fontSize:11,color:C.textSub}}>{[c.contact_person&&('担当 '+c.contact_person),c.phone,c.address].filter(Boolean).join('　')}</div>}
+            </div>))}
+          </div>}
+          <div style={{fontSize:11,color:C.textMuted,marginTop:5}}>{v&&!list.length?'顧客管理に見つかりません。下に連絡先を入れておくと、見積書を発行するときに新しいお客様として一緒に登録されます。':'顧客管理に登録済みのお客様から選べます。見つからなければ、そのまま名前を入力してください。'}</div>
+          {v&&onInfo&&<div style={{marginTop:10,padding:'10px 12px',background:C.bg,border:'1px dashed '+C.border,borderRadius:8}}>
+            <div style={{fontSize:12,fontWeight:800,color:C.navy,marginBottom:6}}>新しいお客様の情報（わかる分だけでOK）</div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+              {[['contact_person','担当者名'],['phone','電話番号'],['email','メールアドレス'],['address','住所']].map(([k,l])=>(<input key={k} value={(info||{})[k]||''} onChange={e=>onInfo({...(info||{}),[k]:e.target.value})} placeholder={l} style={{boxSizing:'border-box',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:7,fontSize:13,gridColumn:k==='address'?'1 / span 2':undefined}}/>))}
+            </div>
+          </div>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
 function FabricPage(){
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
@@ -4290,6 +4332,7 @@ function FabricPage(){
   const [fabricAdjust,setFabricAdjust]=useState('');
   const [showFabricPdf,setShowFabricPdf]=useState(false);
   const [fabCustomer,setFabCustomer]=useState('');
+  const [fabCustInfo,setFabCustInfo]=useState({});
   const [fabHonorific,setFabHonorific]=useState('御中');
   const [fabSubject,setFabSubject]=useState('');
   const [fabBillNote,setFabBillNote]=useState('');
@@ -4421,7 +4464,7 @@ function FabricPage(){
               await supabase.from('documents').update({ pdf_url: urlData?.publicUrl }).eq('id', inserted.id);
             }
           }
-          const lk=await linkQuoteToProject({customer:fabCustomer,subject:fabSubject,label:'生地見積り',docLabel:'生地見積書',amount:cartTotal,docId:inserted?.id,choice:quoteLink,user:u});
+          const lk=await linkQuoteToProject({customer:fabCustomer,custInfo:fabCustInfo,subject:fabSubject,label:'生地見積り',docLabel:'生地見積書',amount:cartTotal,docId:inserted?.id,choice:quoteLink,user:u});
           if(lk&&lk.error){setQuoteMsg('⚠ 案件への紐づけに失敗: '+lk.error);}
           else if(lk&&lk.pid){setQuoteMsg('✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+'見積書を紐づけました');}
           return true;
@@ -4436,6 +4479,7 @@ function FabricPage(){
         <div style={{width:38,height:38,background:C.navy,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>🧵</div>
         <div><h1 style={{fontSize:22,fontWeight:900,color:C.navy}}>生地・カバー見積もりAI</h1><p style={{fontSize:12,color:C.textSub}}>複数の生地をまとめて1枚の見積書に出力できます</p></div>
       </div>
+      <CustomerPickBox value={fabCustomer} onChange={setFabCustomer} info={fabCustInfo} onInfo={setFabCustInfo}><QuoteLinkBox light customer={fabCustomer} state={quoteLink} onState={setQuoteLink}/></CustomerPickBox>
 
       {cart.length>0&&(
         <div style={{background:'linear-gradient(90deg,#0f2a5c,#1e4db7)',borderRadius:12,padding:'14px 18px',marginBottom:16,display:'flex',alignItems:'center',gap:16,flexWrap:'wrap'}}>
@@ -4461,7 +4505,6 @@ function FabricPage(){
               <HonorificSelect value={fabHonorific} onChange={setFabHonorific} dark={true}/>
               <input value={fabSubject} onChange={ev=>setFabSubject(ev.target.value)} placeholder="件名" style={{flex:1,background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:7,padding:'7px 10px',fontSize:12,color:'#fff'}}/>
             </div>
-            <QuoteLinkBox customer={fabCustomer} state={quoteLink} onState={setQuoteLink}/>
             <div style={{marginTop:8}}>
               <input value={fabBillNote} onChange={ev=>setFabBillNote(ev.target.value)} placeholder="備考・支払い条件（見積書下部に表示）" style={{width:'100%',boxSizing:'border-box',background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:7,padding:'7px 10px',fontSize:12,color:'#fff'}}/>
             </div>
