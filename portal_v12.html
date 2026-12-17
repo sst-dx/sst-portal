@@ -486,16 +486,16 @@ const RECENT_QUOTES=[];
 
 const PAWLO_TYPES = [
   { id:'1k15k', size:'1k×1.5k', dim:'1.8m×2.7m', catch:'少人数向け コンパクトタイプ', color:'#2563eb',
-    items:{ set:95000, kanagu:65000, tenmaku:40000, yoko3:38500, yoko4:55000 },
+    items:{ set:100000, kanagu:65000, tenmaku:50000, yoko3:38500, yoko4:55000 },
     yoko3label:'1間2枚・1.5間1枚', yoko4label:'1間2枚・1.5間2枚' },
   { id:'15k2k', size:'1.5k×2k', dim:'2.7m×3.6m', catch:'町のイベントに！ミドルタイプ', color:'#16a34a',
-    items:{ set:115000, kanagu:75000, tenmaku:55000, yoko3:55000, yoko4:77000 },
+    items:{ set:127000, kanagu:75000, tenmaku:67000, yoko3:55000, yoko4:77000 },
     yoko3label:'1.5間2枚・2間1枚', yoko4label:'1.5間2枚・2間2枚' },
   { id:'2k3k', size:'2k×3k', dim:'3.6m×5.4m', catch:'あらゆる用途に ビッグサイズ', color:'#dc2626',
-    items:{ set:140000, kanagu:85000, tenmaku:70000, yoko3:77000, yoko4:110000 },
+    items:{ set:145000, kanagu:79000, tenmaku:84000, yoko3:77000, yoko4:110000 },
     yoko3label:'2間2枚・3間1枚', yoko4label:'2間2枚・3間2枚' },
   { id:'2k4k', size:'2k×4k', dim:'3.6m×7.2m', catch:'運動会に最適！キングサイズ', color:'#dc2626',
-    items:{ set:155000, kanagu:95000, tenmaku:80000, yoko3:88000, yoko4:132000 },
+    items:{ set:163000, kanagu:83000, tenmaku:100000, yoko3:88000, yoko4:132000 },
     yoko3label:'2間2枚・4間1枚', yoko4label:'2間2枚・4間2枚' },
 ];
 
@@ -5708,6 +5708,9 @@ function PawloPage({ addActivity }){
   const [adjustAmount,setAdjustAmount]=useState('');
   const [note,setNote]=useState('');
   const [showPdf,setShowPdf]=useState(false);
+  const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
+  const [quoteMsg,setQuoteMsg]=useState('');
+  const [custInfo,setCustInfo]=useState({});
 
   const type = PAWLO_TYPES.find(t=>t.id===selType);
 
@@ -5769,7 +5772,34 @@ function PawloPage({ addActivity }){
   return(
     <div>
     {showPdf&&(
-      <PrintModal onClose={()=>setShowPdf(false)}>
+      <PrintModal onClose={()=>setShowPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+        const {data:{user:u}} = await supabase.auth.getUser();
+        const {data:inserted, error} = await supabase.from('documents').insert({
+          doc_type: 'pawlo_estimate',
+          created_by: u?.id||null,
+          created_by_name: u?.user_metadata?.display_name || u?.email || '不明',
+          customer_name: clientName||'',
+          project_name: projectName||'パウロテント販売',
+          total_amount: total,
+          date_str: quoteDate||new Date().toISOString().slice(0,10),
+          items: cart.map(c=>({name:c.size+' '+c.label, qty:c.qty, unit:c.unit, cat:'pawlo'})),
+          note: note||'',
+          snapshot: (()=>{try{return JSON.parse(JSON.stringify({cart,optLetter,optWeight,optYoko,adjust,adjustLabel,honorific,projectName,quoteDate}));}catch(e){return null;}})(),
+        }).select('id').single();
+        if(error){ alert('保存エラー: '+error.message); return false; }
+        if(pdfBlob && inserted?.id){
+          const fileName = `${inserted.id}.pdf`;
+          const { error: upErr } = await supabase.storage.from('documents').upload(fileName, pdfBlob, { contentType:'application/pdf', upsert:true });
+          if(!upErr){
+            const { data: urlData } = supabase.storage.from('documents').getPublicUrl(fileName);
+            await supabase.from('documents').update({ pdf_url: urlData?.publicUrl }).eq('id', inserted.id);
+          }
+        }
+        const lk=await linkQuoteToProject({customer:clientName,custInfo,subject:projectName||((clientName||'')+' パウロテント'),label:'パウロテント見積り',docLabel:'パウロ見積書',amount:total,docId:inserted?.id,choice:quoteLink,user:u,dept:'テント部'});
+        if(lk&&lk.error){setQuoteMsg('⚠ 案件への紐づけに失敗: '+lk.error);}
+        else if(lk&&lk.pid){setQuoteMsg('✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+'見積書を紐づけました');}
+        return true;
+      }}>
         <PawloPrintContent data={{clientName,honorific,quoteDate,projectName,lines:pdfLines,optLines:pdfOptLines,sub,tax,total,note,adjust,adjustLabel}}/>
       </PrintModal>
     )}
@@ -5779,7 +5809,7 @@ function PawloPage({ addActivity }){
         <div style={{width:40,height:40,background:`linear-gradient(135deg,${C.navy},${C.navyLight})`,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:20}}>⛺</div>
         <div>
           <h1 style={{fontSize:22,fontWeight:900,color:C.navy}}>パウロテント 販売見積もり</h1>
-          <p style={{fontSize:12,color:C.textSub}}>小中学校向け｜文字入れ無料（楷書体）｜2026/6/1価格</p>
+          <p style={{fontSize:12,color:C.textSub}}>小中学校向け｜文字入れ無料（楷書体）｜2026/10/1価格</p>
         </div>
         <span style={{background:'#7c3aed',color:'#fff',fontSize:10,borderRadius:5,padding:'3px 8px',fontWeight:800,marginLeft:4}}>NEW</span>
       </div>
@@ -5789,8 +5819,8 @@ function PawloPage({ addActivity }){
 
           <Card>
             <SectionLabel>基本情報</SectionLabel>
-            <div style={{display:'grid',gridTemplateColumns:'1.4fr 1fr 1fr',gap:10}}>
-              <div>{lbl('宛名',true)}<div style={{display:'flex',gap:6}}><input style={{...inp,flex:1}} value={clientName} onChange={e=>setClientName(e.target.value)} placeholder="例）○○小学校"/><HonorificSelect value={honorific} onChange={setHonorific}/></div></div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+              <div style={{gridColumn:'1 / -1'}}>{lbl('宛名',true)}<CustomerPickBox compact value={clientName} onChange={setClientName} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={clientName} state={quoteLink} onState={setQuoteLink}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox></div>
               <div>{lbl('件名')}<input style={inp} value={projectName} onChange={e=>setProjectName(e.target.value)} placeholder="例）運動会用テント"/></div>
               <div>{lbl('見積日')}<input type="date" style={inp} value={quoteDate} onChange={e=>setQuoteDate(e.target.value)}/></div>
             </div>
@@ -5809,7 +5839,7 @@ function PawloPage({ addActivity }){
                     <span style={{fontSize:11,color:C.textSub}}>{t.dim}</span>
                   </div>
                   <div style={{fontSize:11,color:C.textSub,marginTop:4}}>{t.catch}</div>
-                  <div style={{fontSize:11,color:C.blue,marginTop:6,fontWeight:600}}>セット ¥{t.items.set.toLocaleString()}〜（税別）</div>
+                  <div style={{fontSize:11,color:C.blue,marginTop:6,fontWeight:600}}>セット 税込 ¥{Math.round(t.items.set*1.1).toLocaleString()}（税別 ¥{t.items.set.toLocaleString()}）</div>
                 </div>
               ))}
             </div>
@@ -5830,7 +5860,7 @@ function PawloPage({ addActivity }){
                   onMouseOver={e=>e.currentTarget.style.borderColor=C.navy}
                   onMouseOut={e=>e.currentTarget.style.borderColor=C.border}>
                     <div style={{fontWeight:700,color:C.navy}}>{label}</div>
-                    <div style={{color:C.blue,fontSize:11,marginTop:2}}>¥{type.items[k].toLocaleString()}（税別）</div>
+                    <div style={{color:C.blue,fontSize:12,marginTop:2,fontWeight:800}}>税込 ¥{Math.round(type.items[k]*1.1).toLocaleString()}</div><div style={{color:C.textMuted,fontSize:10}}>税別 ¥{type.items[k].toLocaleString()}</div>
                   </button>
                 );
               })}
@@ -7279,6 +7309,84 @@ function QuotesModal({project,user,onClose,onChange}){
     </div>, document.body);
 }
 
+// 受付の経路（案件管理のアイコン）
+const INQ_CH=[['電話','📞'],['メール','✉️'],['その他','💬']];
+// 案件を A4 1枚の「伝言メモ・案件連絡票」として印刷（FAX用・白黒）
+function printPjSheet(r,by){
+  const w=window.open('','_blank');
+  if(!w){alert('印刷用の画面を開けませんでした。ポップアップを許可してください。');return;}
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>印刷用の画面を作っています</title></head><body style="font-family:sans-serif;padding:40px;color:#333">印刷用の画面を作っています…</body></html>');
+  w.document.close();
+  const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const W='日月火水木金土';
+  const p2=n=>String(n).padStart(2,'0');
+  const ymdW=s=>{if(!s)return '';const d=new Date(String(s).length<=10?s+'T00:00':s);if(isNaN(d))return E(s);return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+'（'+W[d.getDay()]+'）';};
+  const dt=s=>{if(!s)return '';const d=new Date(s);if(isNaN(d))return '';return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+'（'+W[d.getDay()]+'） '+p2(d.getHours())+':'+p2(d.getMinutes());};
+  const svl=s=>{if(!s)return '';const d=new Date(s);if(isNaN(d))return '';return (d.getMonth()+1)+'/'+d.getDate()+'（'+W[d.getDay()]+'）'+((d.getHours()||d.getMinutes())?' '+p2(d.getHours())+':'+p2(d.getMinutes()):'');};
+  const yen=n=>(Number(n)||0)>0?'¥'+Number(n).toLocaleString('ja-JP'):'—';
+  (async()=>{
+    let cu=null,logs=[],docs=[];
+    try{if(r.customer_id){const x=await supabase.from('customers').select('*').eq('id',r.customer_id).maybeSingle();cu=x.data||null;}}catch(e){}
+    try{const x=await supabase.from('project_logs').select('action,detail,actor,created_at').eq('project_id',r.id).order('created_at',{ascending:true}).limit(300);logs=x.data||[];}catch(e){}
+    try{const x=await supabase.from('documents').select('*').eq('project_id',r.id).order('created_at',{ascending:false}).limit(3);docs=x.data||[];}catch(e){}
+    const reg=logs.find(l=>['問い合わせを登録','内部制作を登録','見積書から案件を作成'].includes(l.action));
+    const hist=logs.filter(l=>['ステータス変更','受注','キャンセル','ステータス変更（自動）'].includes(l.action)).slice(-5);
+    const isIn=r.sales_type==='内部';
+    const dueL=r.department==='制作部'?'本番日・納期':'納品予定日';
+    const now=new Date();
+    const cell=(l,v,cls)=>'<th>'+l+'</th><td'+(cls?' class="'+cls+'"':'')+'>'+(v||'<span class="nil">—</span>')+'</td>';
+    let h='<!DOCTYPE html><html><head><meta charset="utf-8"><title>伝言メモ '+E(r.number||'')+' '+E(r.customer_name||'')+'</title><style>'+
+      '@page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}'+
+      'body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;color:#000;background:#e9edf3}'+
+      '.bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:13px;flex-wrap:wrap}'+
+      '.bar button{font-size:15px;font-weight:800;padding:9px 20px;border-radius:8px;border:none;cursor:pointer}'+
+      '.sheet{width:190mm;min-height:277mm;margin:14px auto;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.18)}'+
+      '@media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none;min-height:0}}'+
+      '.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:2mm}'+
+      '.ttl{font-size:21pt;font-weight:900;letter-spacing:1px}.ttl small{font-size:11pt;font-weight:700;margin-left:3mm}'+
+      '.co{text-align:right;font-size:8.5pt;line-height:1.45}'+
+      'table{width:100%;border-collapse:collapse;margin-top:2.5mm;table-layout:fixed}'+
+      'th,td{border:1px solid #000;padding:1.4mm 2mm;font-size:10.5pt;vertical-align:middle;text-align:left;word-break:break-all}'+
+      'th{width:23mm;font-weight:800;font-size:9.5pt;white-space:nowrap}'+
+      '.big{font-size:16pt;font-weight:900}.tel{font-size:15pt;font-weight:900;letter-spacing:.5px}.sum{font-size:13pt;font-weight:800}'+
+      '.nil{color:#000}.sec{font-size:10pt;font-weight:900;margin:3mm 0 1mm;padding-left:2mm;border-left:4px solid #000}'+
+      '.memo{border:1.5px solid #000;padding:2.5mm 3mm;height:80mm;overflow:hidden;white-space:pre-wrap;line-height:1.55;font-size:12pt;word-break:break-all}'+
+      '.more{display:none;font-size:8.5pt;text-align:right;margin-top:.5mm}'+
+      '.small td,.small th{font-size:9pt;padding:1mm 2mm}'+
+      '.chk{font-size:10.5pt;letter-spacing:.5px}'+
+      '.st{display:flex;margin-left:auto}.st div{border:1px solid #000;width:19mm;text-align:center;font-size:8.5pt;margin-left:-1px}.st b{display:block;border-bottom:1px solid #000;padding:.6mm 0}.st i{display:block;height:13mm}'+
+      '.line{border-bottom:1px solid #000;height:8mm}'+
+      '</style></head><body>'+
+      '<div class="bar"><button onclick="window.print()" style="background:#fff;color:#0f2a5c">🖨 印刷する（A4・1枚）</button><button onclick="window.close()" style="background:rgba(255,255,255,.18);color:#fff">閉じる</button><span>印刷の画面で「ヘッダーとフッター」をオフにしてください。FAXは白黒で送れます。保存した内容で作っています。</span></div>'+
+      '<div class="sheet"><div id="inner">'+
+      '<div class="head"><div class="ttl">伝言メモ<small>案件連絡票</small></div><div class="co"><b>砂辺松福テント株式会社</b><br>印刷 '+E(dt(now.toISOString()))+(by?'　'+E(by):'')+'</div></div>'+
+      '<table><tr>'+cell('案件番号','<b>'+E(r.number||'')+'</b>')+cell('受付日時',E(reg?dt(reg.created_at):ymdW(r.inquiry_date)))+'</tr>'+
+      '<tr>'+cell('受付者',E(reg?reg.actor:''))+cell('担当営業','<b>'+E(r.hq_staff||'')+'</b>')+'</tr>'+
+      '<tr>'+cell('製作担当',E(r.maker_staff))+cell('受付の経路',E(r.channel))+'</tr>'+
+      '<tr>'+cell('部門',E((r.department||'テント部')+(isIn?'（内部制作'+(r.internal_use?'：'+r.internal_use:'')+'）':'')))+cell('優先度',E(r.priority||'通常'))+'</tr>'+
+      '<tr>'+cell('ステータス','<b>'+E(r.status||'')+'</b>')+cell('見積金額',E(yen(r.amount)))+'</tr></table>'+
+      '<div class="sec">お客様</div>'+
+      '<table><tr><th>お客様名</th><td colspan="3" class="big">'+E(r.customer_name||(isIn?'（社内）':''))+'</td></tr>'+
+      '<tr>'+cell('ご担当者',E(cu&&cu.contact_person))+cell('電話',cu&&cu.phone?E(cu.phone):'','tel')+'</tr>'+
+      '<tr>'+cell('メール',E(cu&&cu.email))+cell('FAX',cu&&cu.fax?E(cu.fax):'','tel')+'</tr>'+
+      '<tr><th>住所</th><td colspan="3">'+(cu&&cu.address?E(cu.address):'<span class="nil">—</span>')+'</td></tr></table>'+
+      '<div class="sec">ご用件（案件概要）</div>'+
+      '<table><tr><td class="sum">'+E(r.summary||'')+'</td></tr></table>'+
+      '<div class="sec">聞き取りメモ・内容</div>'+
+      '<div class="memo" id="memo">'+E(r.notes||'')+'</div><div class="more" id="more">※ 書ききれない分はシステムの案件画面で見てください</div>'+
+      '<table><tr>'+cell('現場住所',E(r.address))+cell(dueL,E(ymdW(r.delivery_date)))+'</tr>'+
+      '<tr>'+cell('現場確認',E(svl(r.site_visit_at)))+cell('見積書',docs.length?docs.map(d=>E((d.date_str||String(d.created_at||'').slice(0,10)))+'　'+E(yen(d.total_amount))).join('<br>'):'')+'</tr></table>'+
+      '<table class="small"><tr><th>経過</th><td>'+(hist.length?hist.map(l=>E(dt(l.created_at).replace(/^\d+\//,''))+'　'+E((l.action==='ステータス変更'||l.action==='受注')?(l.detail||l.action):(l.action+(l.detail?'：'+l.detail:'')))+(l.actor?'（'+E(l.actor)+'）':'')).join('<br>'):'<span class="nil">—</span>')+'</td></tr></table>'+
+      '<div class="sec">対応メモ（手書き）</div>'+
+      '<div style="display:flex;gap:4mm;align-items:flex-start"><div style="flex:1"><div class="chk">□ 電話した　□ 見積を送った　□ 現場を見た　□ 対応済み</div><div class="line"></div><div class="line"></div><div class="line"></div></div>'+
+      '<div class="st"><div><b>受付</b><i></i></div><div><b>担当</b><i></i></div><div><b>確認</b><i></i></div></div></div>'+
+      '</div></div>'+
+      '<scr'+'ipt>(function(){var m=document.getElementById("memo"),inn=document.getElementById("inner");var lim=266*3.78,mh=80;while(inn.scrollHeight>lim&&mh>36){mh-=4;m.style.height=mh+"mm";}var fs=12;while(m.scrollHeight>m.clientHeight+1&&fs>7.5){fs-=.5;m.style.fontSize=fs+"pt";}if(m.scrollHeight>m.clientHeight+1)document.getElementById("more").style.display="block";})();</scr'+'ipt>'+
+      '</body></html>';
+    w.document.open();w.document.write(h);w.document.close();
+  })();
+}
+
 function ProjectsPage({user}){
   const PRIORITIES=['かなり急ぎ','急ぎ','通常','ゆっくり'];
   const STAFF=SALES_STAFF;
@@ -7303,7 +7411,7 @@ function ProjectsPage({user}){
   const inChip=on=>({padding:'5px 12px',borderRadius:16,border:'1px solid '+(on?'#b91c1c':C.border),background:on?'#b91c1c':'#fff',color:on?'#fff':C.textSub,fontSize:12,fontWeight:700,cursor:'pointer'});
   const [sType,setSType]=useState(()=>{try{const m=window.__pjType||'';window.__pjType='';return m||'すべて';}catch(e){return 'すべて';}});
   const [dept,setDept]=useState('合計');
-  const blank={sales_type:'外部',internal_use:'',visit_d:'',visit_t:'',department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:''};
+  const blank={sales_type:'外部',internal_use:'',visit_d:'',visit_t:'',department:'テント部',summary:'',customer_name:'',priority:'通常',amount:'',cost:'',hq_staff:'',notes:'',cp:'',phone:'',email:'',delivery_date:'',address:'',channel:'電話',maker_staff:''};
   const mapUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);
   const [f,setF]=useState(blank);
   const [newCust,setNewCust]=useState(true);
@@ -7329,7 +7437,7 @@ function ProjectsPage({user}){
   const [onlyNew,setOnlyNew]=useState(()=>{try{const v=!!window.__pjNew;window.__pjNew=false;return v;}catch(e){return false;}});
   const [editId,setEditId]=useState(null);
   const [customers,setCustomers]=useState([]);
-  useEffect(()=>{supabase.from('customers').select('id,name').order('name').then(({data})=>setCustomers(data||[]));},[]);
+  useEffect(()=>{supabase.from('customers').select('id,name,contact_person,phone,email,fax,address').order('name').then(({data})=>setCustomers(data||[]));},[]);
   const [salesMap,setSalesMap]=useState({});
   useEffect(()=>{supabase.from('sales').select('project_id,amount').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+(Number(r.amount)||0);});setSalesMap(m);});},[]);
 
@@ -7356,7 +7464,7 @@ function ProjectsPage({user}){
     const isInF=f.sales_type==='内部';
     let custId=isInF?null:(((matchCust(f.customer_name.trim()))||{}).id||null);
     if(!editId&&!isInF&&!custId&&f.customer_name.trim()&&newCust){
-      const {data:nc,error:ce}=await supabase.from('customers').insert({name:f.customer_name.trim(),base:'本社',contact_person:f.cp.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null}).select('id,name').single();
+      const {data:nc,error:ce}=await supabase.from('customers').insert({name:f.customer_name.trim(),base:'本社',contact_person:f.cp.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null}).select('id,name,contact_person,phone,email,fax,address').single();
       if(ce){setSaving(false);alert('顧客の登録エラー: '+ce.message);return;}
       custId=nc.id;setCustomers(cs=>[...cs,nc]);
     }
@@ -7375,6 +7483,8 @@ function ProjectsPage({user}){
       notes:f.notes.trim()||null,
       delivery_date:f.delivery_date||null,
       address:(f.address||'').trim()||null,
+      channel:f.channel||null,
+      maker_staff:(f.maker_staff||'').trim()||null,
     };
     if(editId){
       const {data,error}=await supabase.from('projects').update(base).eq('id',editId).select().single();
@@ -7382,6 +7492,7 @@ function ProjectsPage({user}){
       if(error){alert('更新エラー: '+error.message);return;}
       const old=rows.find(x=>x.id===editId)||{};
       if((old.sales_type||'外部')!==base.sales_type)logAct(editId,'種別を変更',(old.sales_type||'外部')+' → '+base.sales_type);
+      if((old.maker_staff||'')!==(base.maker_staff||''))logAct(editId,'製作担当を変更',(old.maker_staff||'未定')+' → '+(base.maker_staff||'未定'));
       if((old.hq_staff||'')!==(base.hq_staff||''))logAct(editId,'担当営業を変更',(old.hq_staff||'未選択')+' → '+(base.hq_staff||'未選択'));
       setRows(p=>p.map(x=>x.id===editId?data:x));
       setF(blank);setEditId(null);setShow(false);
@@ -7397,7 +7508,7 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
   const openInternal=()=>{setF({...blank,sales_type:'内部'});setNewCust(false);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||'',channel:r.channel||'',maker_staff:r.maker_staff||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
   useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(sType==='すべて'||(r.sales_type||'外部')===sType)&&(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
@@ -7547,9 +7658,9 @@ function ProjectsPage({user}){
                 <td style={{...td,fontWeight:700,color:C.navy,whiteSpace:'nowrap',borderLeft:'6px solid '+(isIn?'#b91c1c':sc)}}>{r.number}{isIn&&<div><span style={{display:'inline-block',marginTop:3,padding:'1px 8px',background:'#b91c1c',color:'#fff',borderRadius:8,fontSize:11,fontWeight:800}}>内部制作</span></div>}{!r.confirmed_at&&<div><button onClick={()=>confirmRow(r)} title="確認したら押す（既読にして、ログに残します）" style={{marginTop:3,padding:'1px 8px',border:'1px solid '+C.redBorder,background:C.redLight,color:C.red,borderRadius:8,fontSize:10,fontWeight:800,cursor:'pointer'}}>NEW 確認</button></div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}><span style={{padding:'2px 9px',borderRadius:10,fontSize:12,fontWeight:800,color:dc[0],background:dc[1]}}>{r.department||'テント部'}</span></td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{r.inquiry_date||''}</td>
-                <td style={{...td,minWidth:140,fontWeight:700,color:isIn?'#b91c1c':C.navy}}>{isIn&&<div style={{fontSize:10,fontWeight:800,color:'#b91c1c'}}>依頼部署</div>}{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&(r.department==='制作部'?<span style={{fontSize:11,fontWeight:800,color:'#7e22ce',background:'#f3e8ff',borderRadius:6,padding:'1px 7px'}}>{'🎪 本番・納期 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>:<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>)}</div>}</td>
+                <td style={{...td,minWidth:140,fontWeight:700,color:isIn?'#b91c1c':C.navy}}>{isIn&&<div style={{fontSize:10,fontWeight:800,color:'#b91c1c'}}>依頼部署</div>}{r.channel&&<span title={'受付：'+r.channel} style={{marginRight:4}}>{(INQ_CH.find(c=>c[0]===r.channel)||['',''])[1]}</span>}{r.customer_name||'-'}{(r.address||r.delivery_date)&&<div style={{marginTop:3,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>{r.address&&<a href={mapUrl(r.address)} target="_blank" rel="noopener noreferrer" title={r.address} style={{padding:'1px 8px',border:'1px solid '+C.border,borderRadius:8,fontSize:10,fontWeight:800,color:C.blue,background:'#fff',textDecoration:'none'}}>地図</a>}{r.delivery_date&&(r.department==='制作部'?<span style={{fontSize:11,fontWeight:800,color:'#7e22ce',background:'#f3e8ff',borderRadius:6,padding:'1px 7px'}}>{'🎪 本番・納期 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>:<span style={{fontSize:10,fontWeight:700,color:C.textSub}}>{'納品予定 '+Number(r.delivery_date.slice(5,7))+'/'+Number(r.delivery_date.slice(8,10))}</span>)}</div>}</td>
                 <td style={{...td,minWidth:200}}>{isIn&&r.internal_use&&<span style={{fontSize:11,fontWeight:800,color:'#b91c1c',border:'1px solid #fca5a5',background:'#fff',borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.internal_use}</span>}{r.priority&&r.priority!=='通常'&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:PRI_COLOR[r.priority]||C.textSub,borderRadius:8,padding:'1px 7px',marginRight:6}}>{r.priority}</span>}{r.summary}</td>
-                <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}</td>
+                <td style={{...td,whiteSpace:'nowrap'}}>{r.hq_staff||'-'}{r.maker_staff&&<div style={{fontSize:11,color:C.textMuted,marginTop:2}}>製作：{r.maker_staff}</div>}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap',color:isIn?'#b91c1c':C.text,fontWeight:isIn?800:400}}>{Number(r.amount)?yen(r.amount):'—'}{isIn&&<div style={{fontSize:10,fontWeight:800}}>内部売上</div>}{quoteMap[r.id]>0&&<div style={{fontSize:10,color:C.blue,fontWeight:700}}>見積書より</div>}</td>
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(r.cost)}</td>}
                 {showCost&&<td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700,color:pr>=0?C.green:C.red}}>{yen(pr)}</td>}
@@ -7611,9 +7722,9 @@ function ProjectsPage({user}){
       {quotesFor&&<QuotesModal project={quotesFor} user={user} onClose={()=>setQuotesFor(null)} onChange={()=>{load();loadQuoteCounts();}}/>}
 
       {show&&ReactDOM.createPortal(
-        <div onClick={()=>!saving&&setShow(false)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
+        <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
           <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:680,margin:'auto',padding:24}}>
-            <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:4}}>{editId?'案件編集':(f.sales_type==='内部'?'内部制作の登録':'新規問い合わせ登録')}</div>
+            <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}><div style={{fontSize:18,fontWeight:800,color:C.navy}}>{editId?'案件編集':(f.sales_type==='内部'?'内部制作の登録':'新規問い合わせ登録')}</div>{editId&&<button type="button" onClick={()=>{const r0=rows.find(x=>x.id===editId);if(r0)printPjSheet(r0,who);}} title="保存してある内容で、A4 1枚の伝言メモ（案件連絡票）を作ります" style={{marginLeft:'auto',padding:'7px 14px',borderRadius:8,border:'1px solid '+C.navy,background:'#fff',color:C.navy,fontSize:13,fontWeight:800,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>🖨 印刷・FAX用</button>}<button type="button" disabled={saving} onClick={()=>setShow(false)} title="閉じる（保存していない入力は消えます）" style={{marginLeft:editId?0:'auto',width:34,height:34,flexShrink:0,borderRadius:8,border:'1px solid '+C.border,background:'#fff',color:C.textSub,fontSize:16,cursor:'pointer',fontFamily:'inherit'}}>✕</button></div>
             <div style={{fontSize:12,color:C.textMuted,marginBottom:16}}>案件番号：{editId?(rows.find(x=>x.id===editId)||{}).number:'登録時に自動採番（SST年-月日-連番）'}</div>
             <div style={{display:'grid',gap:12}}>
               <div><label style={lbl}>種別</label><div style={{display:'flex',gap:8}}>{[['外部','外部（お客様の案件）'],['内部','内部制作（社内の部署から）']].map(([k,l])=>{const on=(f.sales_type||'外部')===k;const col=k==='内部'?'#b91c1c':C.navy;return(<button key={k} type="button" onClick={()=>setF({...f,sales_type:k})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(on?col:C.border),background:on?col:'#fff',color:on?'#fff':C.textSub,fontSize:13,fontWeight:700,cursor:'pointer'}}>{l}</button>);})}</div>{f.sales_type==='内部'&&<div style={{fontSize:12,color:'#b91c1c',fontWeight:700,marginTop:6}}>お客様の外部売上とは分けて、内部売上として集計します</div>}</div>
@@ -7622,8 +7733,10 @@ function ProjectsPage({user}){
                 <div><label style={lbl}>用途</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{IN_USES.map(u=><button key={u} type="button" onClick={()=>setF({...f,internal_use:u})} style={inChip(f.internal_use===u)}>{u}</button>)}</div></div>
               </div>}
               <div><label style={lbl}>部門</label><div style={{display:'flex',gap:8}}>{DEPTS.map(d=><button key={d} type="button" onClick={()=>setF({...f,department:d})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(f.department===d?C.navy:C.border),background:f.department===d?C.navy:'#fff',color:f.department===d?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer'}}>{d}</button>)}</div></div>
+              {f.sales_type!=='内部'&&<div><label style={lbl}>受付の経路</label><div style={{display:'flex',gap:8}}>{INQ_CH.map(([k,ic])=><button key={k} type="button" onClick={()=>setF({...f,channel:k})} style={{flex:1,padding:'8px 0',borderRadius:8,border:'1px solid '+(f.channel===k?C.navy:C.border),background:f.channel===k?C.navy:'#fff',color:f.channel===k?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>{ic} {k}</button>)}</div><div style={{fontSize:11,color:C.textMuted,marginTop:3}}>その他＝社長からの直案件など。案件一覧にアイコンで出ます。</div></div>}
               <div style={{display:f.sales_type==='内部'?'none':'block'}}><label style={lbl}>宛名・顧客名</label><input style={inp} list="cust-list" value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="入力すると登録済みの顧客が候補に出ます"/><datalist id="cust-list">{customers.map(c=><option key={c.id} value={c.name}/>)}</datalist>
                 {f.customer_name.trim()&&matchCust(f.customer_name)&&<div style={{fontSize:12,color:C.green,fontWeight:700,marginTop:4}}>✓ 登録済みの顧客です（過去 {rows.filter(x=>x.customer_id===matchCust(f.customer_name).id).length} 件の案件）</div>}
+                {f.customer_name.trim()&&matchCust(f.customer_name)&&(cu=>(cu.contact_person||cu.phone||cu.email||cu.fax||cu.address)?<div style={{marginTop:6,padding:'8px 12px',border:'1px solid '+C.borderLight,borderRadius:8,background:'#f8fafc',fontSize:13,lineHeight:1.75,color:C.text}}><div style={{fontSize:11,color:C.textMuted,fontWeight:700}}>顧客管理の連絡先（変更は顧客管理で）</div>{cu.contact_person&&<div>担当者：<b>{cu.contact_person}</b></div>}{(cu.phone||cu.fax)&&<div>{cu.phone&&<span style={{marginRight:14}}>📞 <a href={'tel:'+cu.phone} style={{color:C.navy,fontWeight:700}}>{cu.phone}</a></span>}{cu.fax&&<span>FAX {cu.fax}</span>}</div>}{cu.email&&<div>✉️ <a href={'mailto:'+cu.email} style={{color:C.navy}}>{cu.email}</a></div>}{cu.address&&<div>住所：{cu.address}</div>}</div>:null)(matchCust(f.customer_name))}
               </div>
               {!editId&&f.sales_type!=='内部'&&f.customer_name.trim()&&!matchCust(f.customer_name)&&<div style={{background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:10,padding:'10px 12px'}}>
                 <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,color:C.blue,cursor:'pointer'}}><input type="checkbox" checked={newCust} onChange={e=>setNewCust(e.target.checked)}/>新しいお客様として顧客管理にも登録する</label>
@@ -7642,6 +7755,7 @@ function ProjectsPage({user}){
               {editId&&(((rows.find(x=>x.id===editId)||{}).status==='現場確認予定')||f.visit_d)&&<div><label style={lbl}>現場確認の日時</label><div style={{display:'flex',gap:8}}><input type="date" style={{...inp,flex:'1 1 60%'}} value={f.visit_d||''} onChange={e=>setF({...f,visit_d:e.target.value})}/><input type="time" style={{...inp,flex:'1 1 40%'}} value={f.visit_t||''} onChange={e=>setF({...f,visit_t:e.target.value})}/></div></div>}
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,alignItems:'end'}}>
                 <div><label style={lbl}>担当営業</label><select style={inp} value={f.hq_staff} onChange={e=>setF({...f,hq_staff:e.target.value})}><option value="">未選択</option>{STAFF.map(p=><option key={p}>{p}</option>)}</select></div>
+                <div><label style={lbl}>製作担当</label><input style={inp} list="maker-list" value={f.maker_staff||''} onChange={e=>setF({...f,maker_staff:e.target.value})} placeholder="未定（選ぶか入力）"/><datalist id="maker-list">{WO_STAFF.map(n=><option key={n} value={n}/>)}</datalist></div>
                 {(f.priority!=='通常'||showPri)?<div><label style={lbl}>優先度</label><select style={inp} value={f.priority} onChange={e=>setF({...f,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>:<div style={{paddingBottom:12}}><span onClick={()=>setShowPri(true)} style={{fontSize:12,color:C.blue,fontWeight:700,cursor:'pointer'}}>＋ 優先度を設定（いまは通常）</span></div>}
               </div>
               {editId&&<div style={{display:'grid',gridTemplateColumns:showCost?'1fr 1fr':'1fr',gap:12}}>
@@ -7649,7 +7763,7 @@ function ProjectsPage({user}){
                 {showCost&&<div><label style={lbl}>原価（円）※仮入力</label><input style={inp} inputMode="numeric" value={f.cost} onChange={e=>setF({...f,cost:e.target.value.replace(/[^0-9]/g,'')})}/></div>}
               </div>}
               {editId&&logs.some(l=>ST_ACTS.includes(l.action))&&<div><label style={lbl}>ステータスの履歴</label><div style={{border:'1px solid '+C.borderLight,borderRadius:8,maxHeight:170,overflowY:'auto'}}>{logs.filter(l=>ST_ACTS.includes(l.action)).map(l=>(<div key={'s'+l.id} style={{display:'flex',gap:10,alignItems:'baseline',padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12}}><b style={{color:C.navy,minWidth:78}}>{ymd2(l.created_at)}</b><span style={{color:C.text}}>{(l.action==='ステータス変更'||l.action==='受注')?(l.detail||l.action):(l.action+(l.detail?'：'+l.detail:''))}</span><span style={{color:C.textMuted,marginLeft:'auto',whiteSpace:'nowrap'}}>{l.actor||''}</span></div>))}</div></div>}
-              {editId&&<div><label style={lbl}>経過ログ{logs.length>1&&<span onClick={()=>setLogAll(!logAll)} style={{marginLeft:8,fontSize:11,color:C.blue,cursor:'pointer',fontWeight:700}}>{logAll?'閉じる':'すべて見る（'+logs.length+'件）'}</span>}</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:(logAll?logs:logs.slice(0,1)).map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{String(l.created_at).slice(5,16).replace('T',' ').replace('-','/')}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
+              {editId&&<div><label style={lbl}>経過ログ{logs.length>1&&<span onClick={()=>setLogAll(!logAll)} style={{marginLeft:8,fontSize:11,color:C.blue,cursor:'pointer',fontWeight:700}}>{logAll?'閉じる':'すべて見る（'+logs.length+'件）'}</span>}</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:(logAll?logs:logs.slice(0,1)).map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{new Date(l.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
@@ -7861,7 +7975,7 @@ function CustomersPage({user}){
   useEffect(()=>{loadFileCounts();},[]);
   const mWho=user?(user.user_metadata?.display_name||user.email||''):'';
   const newMemo=()=>({date:new Date(Date.now()+9*3600000).toISOString().slice(0,10),title:'',staff:'',recv:mWho,body:''});
-  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',address:'',notes:'',base:'本社',memo:null,pj:null,hq:''};
+  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',fax:'',dep:'',address:'',notes:'',base:'本社',memo:null,pj:null,hq:''};
   const [formErr,setFormErr]=useState('');
   const guessHq=s=>{const v=String(s||'').replace(/[\s　]/g,'');if(!v)return '';return SALES_STAFF.find(n=>n===v||n.indexOf(v)===0||v.indexOf(n)===0)||'';};
   const [f,setF]=useState(blank);
@@ -7903,10 +8017,11 @@ function CustomersPage({user}){
     load();
   };
   const openNew=()=>{setFormErr('');setF({...blank,memo:newMemo(),base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
-  const openEdit=r=>{setFormErr('');setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
+  const openEdit=r=>{setFormErr('');setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',fax:r.fax||'',dep:'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
   const pjOn=()=>f.pj==null?!!(((f.memo&&f.memo.body)||'').trim()):!!f.pj;
   const hqOf=()=>f.hq||guessHq(f.memo&&f.memo.staff);
-  const mkProject=async(c,m,hq)=>{const dep=/鉄工/.test(m.staff||'')?'鉄工部':'テント部';const r=await supabase.from('projects').insert({number:'PJ-AUTO',status:'未対応',department:dep,summary:(m.title||'').trim(),customer_name:c.name,customer_id:c.id,priority:'通常',amount:0,cost:0,hq_staff:hq||null,notes:(m.body||'').trim()||null}).select().single();if(r.error)return r.error.message;supabase.from('project_logs').insert({project_id:r.data.id,actor:mWho,action:'問い合わせを登録',detail:'顧客管理の伝言メモから登録　'+(m.title||'')}).then(()=>{},()=>{});return '';};
+  const depOf=()=>f.dep||(/鉄工/.test((f.memo&&f.memo.staff)||'')?'鉄工部':'テント部');
+  const mkProject=async(c,m,hq,dp)=>{const dep=dp||(/鉄工/.test(m.staff||'')?'鉄工部':'テント部');const r=await supabase.from('projects').insert({number:'PJ-AUTO',status:'未対応',department:dep,channel:'電話',summary:(m.title||'').trim(),customer_name:c.name,customer_id:c.id,priority:'通常',amount:0,cost:0,hq_staff:hq||null,notes:(m.body||'').trim()||null}).select().single();if(r.error)return r.error.message;supabase.from('project_logs').insert({project_id:r.data.id,actor:mWho,action:'問い合わせを登録',detail:'顧客管理の伝言メモから登録　'+(m.title||'')}).then(()=>{},()=>{});return '';};
   const makePj=async(c,x)=>{const t=(x.title||'').trim();if(!t){alert('件名のない伝言メモは案件にできません');return;}const ex=await supabase.from('projects').select('number').eq('customer_id',c.id).eq('summary',t);if(ex.data&&ex.data.length&&!confirm('同じ件名の案件（'+ex.data[0].number+'）がすでにあります。もう1件登録しますか？'))return;if(!confirm('「'+c.name+'」の案件として登録します。\n件名：'+t+'\nよろしいですか？'))return;const e=await mkProject(c,x,guessHq(x.staff));alert(e?'登録できませんでした: '+e:'案件を登録しました（案件管理で確認できます）');};
   const save=async()=>{
     if(!f.name.trim()){alert('顧客名を入力してください');return;}
@@ -7916,13 +8031,13 @@ function CustomersPage({user}){
     const nm=f.name.trim();
     if(rows.some(r=>r.name===nm&&r.id!==editId)){alert('同じ名前の顧客がすでに登録されています');return;}
     setSaving(true);
-    const base={base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,address:f.address.trim()||null,notes:[f.notes.trim(),memoBuild(f.memo)].filter(Boolean).join('\n')||null};
+    const base={base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,fax:(f.fax||'').trim()||null,address:f.address.trim()||null,notes:[f.notes.trim(),memoBuild(f.memo)].filter(Boolean).join('\n')||null};
     if(editId){
       const old=rows.find(x=>x.id===editId);
       const {data,error}=await supabase.from('customers').update(base).eq('id',editId).select().single();
       if(error){setSaving(false);alert('更新エラー: '+error.message);return;}
       if(old&&old.name!==nm){await supabase.from('projects').update({customer_name:nm}).eq('customer_id',editId);}
-      let pe='';if(pjOn())pe=await mkProject(data,f.memo,hqOf());
+      let pe='';if(pjOn())pe=await mkProject(data,f.memo,hqOf(),depOf());
       setSaving(false);
       if(pjOn())alert(pe?'顧客は更新しましたが、案件の登録に失敗しました: '+pe:'顧客を更新し、案件も登録しました');
       setRows(p=>p.map(x=>x.id===editId?data:x));
@@ -7932,7 +8047,7 @@ function CustomersPage({user}){
     }
     const {data,error}=await supabase.from('customers').insert(base).select().single();
     if(error){setSaving(false);alert('保存エラー: '+error.message);return;}
-    let pe2='';if(pjOn())pe2=await mkProject(data,f.memo,hqOf());
+    let pe2='';if(pjOn())pe2=await mkProject(data,f.memo,hqOf(),depOf());
     setSaving(false);
     if(pjOn())alert(pe2?'顧客は登録しましたが、案件の登録に失敗しました: '+pe2:'顧客と案件を登録しました');
     setRows(p=>[data,...p]);
@@ -7977,7 +8092,7 @@ function CustomersPage({user}){
               const isOpen=openId===r.id||(!!q&&searched.length<=3);
               return(<React.Fragment key={r.id}><tr>
                 <td style={{...td,minWidth:200}}><div style={{fontWeight:700,color:C.navy}}>{r.name}{(r.base&&r.base!=='本社')&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:C.textSub,background:C.bg,border:'1px solid '+C.border,borderRadius:8,padding:'1px 6px'}}>{r.base}</span>}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2,maxWidth:320,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{memoPreview(r.notes)}</div>}</td>
-                <td style={{...td,fontSize:12,lineHeight:1.6}}>{(r.contact_person||r.phone)?<div>{r.contact_person&&<span style={{fontWeight:700,marginRight:8}}>{r.contact_person}</span>}{r.phone&&<span style={{whiteSpace:'nowrap'}}>{r.phone}</span>}</div>:<span style={{color:C.textMuted}}>-</span>}{r.email&&<div style={{color:C.textSub,wordBreak:'break-all'}}>{r.email}</div>}{r.address&&<div style={{color:C.textMuted}}>{r.address}</div>}</td>
+                <td style={{...td,fontSize:12,lineHeight:1.6}}>{(r.contact_person||r.phone||r.fax)?<div>{r.contact_person&&<span style={{fontWeight:700,marginRight:8}}>{r.contact_person}</span>}{r.phone&&<span style={{whiteSpace:'nowrap'}}>{r.phone}</span>}{r.fax&&<span style={{whiteSpace:'nowrap',marginLeft:8,color:C.textMuted}}>FAX {r.fax}</span>}</div>:<span style={{color:C.textMuted}}>-</span>}{r.email&&<div style={{color:C.textSub,wordBreak:'break-all'}}>{r.email}</div>}{r.address&&<div style={{color:C.textMuted}}>{r.address}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].last||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(s.amt)}</td>
@@ -8007,7 +8122,7 @@ function CustomersPage({user}){
       {filesFor&&<FilesModal target={filesFor} user={user} onClose={()=>setFilesFor(null)} onChange={loadFileCounts}/>}
 
       {show&&ReactDOM.createPortal(
-        <div onClick={()=>!saving&&setShow(false)} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
+        <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
           <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:600,margin:'auto',padding:24}}>
             <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:16}}>{editId?'顧客編集':'新規顧客登録'}</div>
             <div style={{display:'grid',gap:12}}>
@@ -8018,6 +8133,7 @@ function CustomersPage({user}){
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
                 <div><label style={lbl}>電話</label><input style={inp} inputMode="tel" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})}/></div>
                 <div><label style={lbl}>メール</label><input style={inp} inputMode="email" value={f.email} onChange={e=>setF({...f,email:e.target.value})}/></div>
+                <div><label style={lbl}>FAX</label><input style={inp} inputMode="tel" value={f.fax||''} onChange={e=>setF({...f,fax:e.target.value})}/></div>
               </div>
               <div><label style={lbl}>住所</label><input style={inp} value={f.address} onChange={e=>setF({...f,address:e.target.value})}/></div>
               {editId&&f.notes&&<div><label style={lbl}>これまでの備考・伝言メモ（そのまま編集できます）</label><textarea style={{...inp,minHeight:90}} value={f.notes} onChange={e=>setF({...f,notes:e.target.value})}/></div>}
@@ -8034,6 +8150,7 @@ function CustomersPage({user}){
                 <div><label style={lbl}>内容</label><textarea style={{...inp,minHeight:110}} value={(f.memo&&f.memo.body)||''} onChange={e=>setF({...f,memo:{...f.memo,body:e.target.value}})} placeholder="伝言の内容・折り返し先・希望日など"/></div>
                 <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,fontWeight:700,color:C.navy,cursor:'pointer'}}><input type="checkbox" checked={pjOn()} onChange={e=>{setF({...f,pj:e.target.checked});setFormErr('');}}/>この伝言メモは案件として登録する（案件管理にも入ります）</label>
                 {pjOn()&&<div><label style={lbl}>案件の担当営業 <span style={{color:C.red}}>＊必須</span></label><select style={{...inp,borderColor:(formErr&&!hqOf())?C.red:C.border,background:'#fff'}} value={hqOf()} onChange={e=>{setF({...f,hq:e.target.value});setFormErr('');}}><option value="">選んでください</option>{SALES_STAFF.map(n=><option key={n} value={n}>{n}</option>)}</select><div style={{fontSize:11,color:C.textMuted,marginTop:3}}>作られる案件の「担当営業」に入ります。上の「担当」に名前を入れると自動で選ばれます。</div></div>}
+                {pjOn()&&<div><label style={lbl}>案件の部門</label><div style={{display:'flex',gap:8}}>{['テント部','鉄工部','制作部'].map(d=><button key={d} type="button" onClick={()=>setF({...f,dep:d})} style={{flex:1,padding:'8px 0',borderRadius:8,border:'1px solid '+(depOf()===d?C.navy:C.border),background:depOf()===d?C.navy:'#fff',color:depOf()===d?'#fff':C.textSub,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>{d}</button>)}</div><div style={{fontSize:11,color:C.textMuted,marginTop:3}}>テント部・鉄工部はLINEで通知されます。制作部は通知しません。</div></div>}
               </div>
             </div>
             {formErr&&<div style={{marginTop:14,background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:'10px 12px',borderRadius:8,fontSize:14,fontWeight:700}}>⚠ {formErr}</div>}
