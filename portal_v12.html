@@ -1840,6 +1840,8 @@ const STATUS_COLORS={'未対応':'#dc2626','対応中':'#1d4ed8','見積作成�
 const SALES_STAFF=['砂辺昭伸','仲本清貴','宇栄原裕治','壱清','金城英樹','渡久地宏明','宮城厚子','仲村渠'];
 // 製作指示書の入口（本番に保存先がないため一時的に非表示。true にすると元に戻る）
 const SHOW_WORKORDER=false;
+// 来客予定の「誰の来客か」（スマホ版 mobile.html の GUEST_GROUPS も同じ）
+const GUEST_GROUPS=['テント部','鉄工部','制作部','社長','その他'];
 
 function NavBar({page,setPage,user,onLogout}){
   const items=[
@@ -2616,7 +2618,12 @@ function DashVisits({setPage}){
   const [qs,setQs]=useState({});
   const [pick,setPick]=useState({});
   const [nw,setNw]=useState({});
-  const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});supabase.from('projects').select('id,number,customer_name,summary,status,site_visit_at,address').gte('site_visit_at',d.toISOString()).neq('status','キャンセル').order('site_visit_at').then(({data})=>{if(data)setPv(data);});};
+  const [gv,setGv]=useState([]);
+  const [gf,setGf]=useState(null);
+  const [gErr,setGErr]=useState('');
+  const [sf,setSf]=useState('すべて');
+  const [wk,setWk]=useState(false);
+  const load=()=>{const d=new Date();d.setHours(0,0,0,0);supabase.from('visits').select('*').gte('start_at',d.toISOString()).order('start_at').then(({data})=>{if(data)setVs(data);});supabase.from('projects').select('id,number,customer_name,summary,status,site_visit_at,address').gte('site_visit_at',d.toISOString()).neq('status','キャンセル').order('site_visit_at').then(({data})=>{if(data)setPv(data);});supabase.from('guest_visits').select('*').gte('visit_at',d.toISOString()).order('visit_at').limit(300).then(({data})=>{if(data)setGv(data);});};
   useEffect(()=>{load();supabase.from('customers').select('id,name').order('name').range(0,4999).then(({data})=>{if(data)setCs(data);});},[]);
   const refresh=async()=>{setBusy(true);setMsg('');try{const {data,error}=await supabase.functions.invoke('sync-calendar',{body:{}});if(error)throw error;setMsg('更新しました（'+(data&&data.total!=null?data.total:'-')+'件）');load();}catch(e){setMsg('更新できませんでした');}setBusy(false);};
   const cname=id=>{const c=cs.find(x=>x.id===id);return c?c.name:'';};
@@ -2624,25 +2631,47 @@ function DashVisits({setPage}){
   const guess=t=>String(t||'').replace(/[\s\u3000]+/g,' ').trim();
   const addNew=async(v)=>{const nm=guess(nw[v.id]);if(!nm)return;const dup=cs.find(c=>c.name===nm);let cid=dup&&dup.id;if(!cid){const r=await supabase.from('customers').insert({name:nm,base:'本社'}).select('id,name').single();if(r.error||!r.data){setMsg('登録できませんでした');return;}cid=r.data.id;setCs([...cs,r.data].sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja')));}const u=await supabase.from('visits').update({customer_id:cid,matched_by:'manual'}).eq('id',v.id);if(u.error){setMsg('紐づけできませんでした');return;}const al=(v.title||'').trim();if(al)await supabase.from('customer_aliases').upsert({alias:al,customer_id:cid},{onConflict:'alias'});const n={...nw};delete n[v.id];setNw(n);setMsg(dup?'既存の顧客に紐づけました':'新規登録して紐づけました');load();};
   const fmt=v=>{const s=new Date(v.start_at);const w='日月火水木金土'[s.getDay()];const base=(s.getMonth()+1)+'/'+s.getDate()+'('+w+')';return v.all_day?base+' 終日':base+' '+String(s.getHours()).padStart(2,'0')+':'+String(s.getMinutes()).padStart(2,'0');};
-  const lim=new Date();lim.setHours(0,0,0,0);lim.setDate(lim.getDate()+2);
+  const lim=new Date();lim.setHours(0,0,0,0);lim.setDate(lim.getDate()+(wk?8:2));
   const near=vs.filter(v=>new Date(v.start_at)<lim);
   const nearP=pv.filter(p=>new Date(p.site_visit_at)<lim);
-  const items=[...near.map(v=>({at:v.start_at,v})),...nearP.map(p=>({at:p.site_visit_at,p}))].sort((a,b)=>new Date(a.at)-new Date(b.at));
+  const nearG=gv.filter(g=>new Date(g.visit_at)<lim);
+  const allItems=[...near.map(v=>({at:v.start_at,v,grp:''})),...nearP.map(p=>({at:p.site_visit_at,p,grp:p.department||'テント部'})),...nearG.map(g=>({at:g.visit_at,g,grp:g.for_group||'その他'}))].sort((a,b)=>new Date(a.at)-new Date(b.at));
+  const items=sf==='すべて'?allItems:allItems.filter(x=>x.grp===sf);
+  const p2=n=>String(n).padStart(2,'0');
+  const ymdOf=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  const openG=g=>{const d=new Date(g.visit_at);setGErr('');setGf({id:g.id,d:ymdOf(d),t:(d.getHours()||d.getMinutes())?p2(d.getHours())+':'+p2(d.getMinutes()):'',grp:g.for_group||'',guest:g.guest||'',purpose:g.purpose||'',host:g.host||'',note:g.note||''});};
+  const newG=()=>{setGErr('');setGf({id:null,d:ymdOf(new Date()),t:'',grp:sf!=='すべて'?sf:'',guest:'',purpose:'',host:'',note:''});};
+  const saveG=async()=>{const c=gf;if(!c.d){setGErr('日にちを選んでください');return;}if(!c.grp){setGErr('誰の来客かを選んでください');return;}const nm=(c.guest||'').trim();if(!nm){setGErr('お客様の名前を入れてください');return;}const nz=s=>String(s||'').replace(/[\s\u3000]/g,'');const hit=cs.find(x=>nz(x.name)===nz(nm));const row={visit_at:new Date(c.d+'T'+(c.t||'00:00')).toISOString(),guest:nm,for_group:c.grp,purpose:(c.purpose||'').trim()||null,host:(c.host||'').trim()||null,note:(c.note||'').trim()||null,customer_id:hit?hit.id:null};let r;if(c.id){r=await supabase.from('guest_visits').update(row).eq('id',c.id);}else{let who='';try{const u=(await supabase.auth.getUser()).data.user;who=u?((u.user_metadata&&u.user_metadata.display_name)||u.email||''):'';}catch(e){}r=await supabase.from('guest_visits').insert({...row,created_by:who});}if(r.error){setGErr('保存できませんでした: '+r.error.message);return;}setGf(null);setGErr('');setMsg('来客予定を保存しました');load();};
+  const delG=async()=>{if(!gf||!gf.id)return;if(!window.confirm('この来客予定を削除しますか？（元に戻せません）'))return;const r=await supabase.from('guest_visits').delete().eq('id',gf.id).select();if(r.error||!r.data||!r.data.length){setGErr('削除できませんでした');return;}setGf(null);setMsg('来客予定を削除しました');load();};
+  const lb={fontSize:12,fontWeight:700,color:C.textSub,margin:'10px 0 4px'};
+  const ip={width:'100%',boxSizing:'border-box',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,fontFamily:'inherit'};
   const unl=vs.filter(v=>!v.customer_id);
   return (
     <div style={{background:C.surface,borderRadius:12,padding:'14px 18px',border:'1px solid '+C.border,marginBottom:20}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-        <div style={{fontSize:15,fontWeight:700}}>📅 今日・明日の訪問</div>
+        <div style={{fontSize:15,fontWeight:700}}>{wk?'📅 1週間の予定（訪問・来客）':'📅 今日・明日の予定（訪問・来客）'}</div>
         <div style={{display:'flex',alignItems:'center',gap:10}}>
           {msg&&<span style={{fontSize:12,color:C.textSub}}>{msg}</span>}
           <button onClick={refresh} disabled={busy} style={{padding:'6px 12px',borderRadius:8,border:'1px solid '+C.border,background:C.surface,cursor:'pointer',fontSize:12}}>{busy?'更新中…':'いま更新'}</button>
+          <button onClick={()=>setWk(!wk)} style={{padding:'6px 12px',borderRadius:8,border:'1px solid '+C.border,background:C.surface,cursor:'pointer',fontSize:12}}>{wk?'今日・明日だけ':'1週間を見る'}</button>
+          <button onClick={newG} style={{padding:'6px 14px',borderRadius:8,border:'none',background:C.navy,color:'#fff',cursor:'pointer',fontSize:12,fontWeight:800}}>＋ 来客予定</button>
         </div>
       </div>
-      {items.length===0&&<div style={{fontSize:13,color:C.textMuted,marginTop:10}}>今日・明日の訪問予定はありません</div>}
-      {items.map(({v,p})=>p?(
+      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8,alignItems:'center'}}>{['すべて',...GUEST_GROUPS].map(g=>{const n=g==='すべて'?allItems.length:allItems.filter(x=>x.grp===g).length;const on=sf===g;return <button key={g} onClick={()=>setSf(g)} style={{padding:'4px 12px',borderRadius:16,border:'1px solid '+(on?C.navy:C.border),background:on?C.navy:'#fff',color:on?'#fff':C.navy,fontSize:12,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>{g}{n?' '+n:''}</button>;})}{sf!=='すべて'&&<span style={{fontSize:11,color:C.textMuted}}>カレンダーから取り込んだ訪問は「すべて」に出ます</span>}</div>
+      {items.length===0&&<div style={{fontSize:13,color:C.textMuted,marginTop:10}}>{wk?'1週間の予定はありません':'今日・明日の予定はありません'}</div>}
+      {items.map(({v,p,g})=>g?(
+        <div key={'g'+g.id} onClick={()=>openG(g)} title="クリックで直す・削除" style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap',cursor:'pointer'}}>
+          <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{SV_label(g.visit_at)}</span>
+          <span style={{fontSize:11,fontWeight:800,color:'#fff',background:'#7c3aed',borderRadius:6,padding:'1px 7px'}}>来客</span>
+          <span style={{fontSize:11,fontWeight:700,color:C.navy,border:'1px solid '+C.border,borderRadius:6,padding:'0 6px'}}>{g.for_group||'その他'}</span>
+          <span style={{fontSize:13,fontWeight:700,color:C.navy}}>{g.guest}</span>
+          {g.purpose&&<span style={{fontSize:13}}>{g.purpose}</span>}
+          {g.host&&<span style={{fontSize:12,color:C.textMuted}}>対応 {g.host}</span>}
+        </div>
+      ):p?(
         <div key={'p'+p.id} onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="クリックで案件を開く" style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap',cursor:'pointer'}}>
           <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{SV_label(p.site_visit_at)}</span>
-          <span style={{fontSize:11,fontWeight:800,color:'#fff',background:'#0e7490',borderRadius:6,padding:'1px 7px'}}>現場確認</span>
+          <span style={{fontSize:11,fontWeight:800,color:'#fff',background:'#b45309',borderRadius:6,padding:'1px 7px'}}>現場確認</span>
           <span style={{fontSize:13,fontWeight:700,color:C.navy}}>{p.customer_name||'（顧客名なし）'}</span>
           <span style={{fontSize:13}}>{p.summary||''}</span>
           {p.address&&<span style={{fontSize:12,color:C.textMuted}}>📍{p.address}</span>}
@@ -2650,6 +2679,7 @@ function DashVisits({setPage}){
       ):(
         <div key={v.id} style={{display:'flex',gap:12,alignItems:'baseline',padding:'8px 0',borderBottom:'1px solid '+C.border,flexWrap:'wrap'}}>
           <span style={{fontSize:13,fontWeight:600,minWidth:110}}>{fmt(v)}</span>
+          <span style={{fontSize:11,fontWeight:800,color:'#fff',background:'#1d4ed8',borderRadius:6,padding:'1px 7px'}}>訪問</span>
           <span style={{fontSize:13}}>{v.title}</span>
           {v.customer_id?<span onClick={()=>{try{window.__custOpen={id:v.customer_id,name:cname(v.customer_id)};}catch(e){}if(setPage)setPage('customers');}} title="クリックで顧客管理へ" style={{fontSize:13,color:'#16a34a',cursor:'pointer',textDecoration:'underline',padding:'4px 2px'}}>→ {cname(v.customer_id)}</span>:<span onClick={()=>setOpen(true)} style={{fontSize:12,color:'#d97706',cursor:'pointer',textDecoration:'underline'}}>未紐づけ（登録・紐づけ）</span>}
           {v.location&&<span style={{fontSize:12,color:C.textMuted}}>📍{v.location}</span>}
@@ -2680,6 +2710,29 @@ function DashVisits({setPage}){
           </div>
         );
       })}
+      {gf&&<div onClick={e=>{if(e.target===e.currentTarget){setGf(null);setGErr('');}}} style={{position:'fixed',inset:0,background:'rgba(10,20,40,0.45)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        <div style={{background:'#fff',borderRadius:14,padding:'18px 20px',width:'100%',maxWidth:480,maxHeight:'90vh',overflowY:'auto',boxShadow:'0 12px 40px rgba(15,42,92,0.25)'}}>
+          <div style={{fontSize:17,fontWeight:800,color:C.navy}}>{gf.id?'来客予定を直す':'来客予定を登録'}</div>
+          <div style={{display:'flex',gap:8}}><div style={{flex:1.3}}><div style={lb}>日にち</div><input type="date" value={gf.d} onChange={e=>setGf({...gf,d:e.target.value})} style={ip}/></div><div style={{flex:1}}><div style={lb}>時間</div><input type="time" value={gf.t} onChange={e=>setGf({...gf,t:e.target.value})} style={ip}/></div></div>
+          <div style={lb}>誰の来客か</div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{GUEST_GROUPS.map(g=>{const on=gf.grp===g;return <button key={g} type="button" onClick={()=>setGf({...gf,grp:g})} style={{padding:'6px 14px',borderRadius:16,border:'1px solid '+(on?C.navy:C.border),background:on?C.navy:'#fff',color:on?'#fff':C.navy,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>{g}</button>;})}</div>
+          <div style={lb}>お客様（会社名・お名前）</div>
+          <input list="gv-cust" value={gf.guest} onChange={e=>setGf({...gf,guest:e.target.value})} placeholder="例：株式会社〇〇 山田様" style={ip}/>
+          <datalist id="gv-cust">{cs.map(c=><option key={c.id} value={c.name}/>)}</datalist>
+          <div style={lb}>用件</div>
+          <input value={gf.purpose} onChange={e=>setGf({...gf,purpose:e.target.value})} placeholder="例：テントの打ち合わせ" style={ip}/>
+          <div style={lb}>対応する人（任意）</div>
+          <input value={gf.host} onChange={e=>setGf({...gf,host:e.target.value})} placeholder="例：社長、宮城" style={ip}/>
+          <div style={lb}>メモ（任意）</div>
+          <textarea value={gf.note} onChange={e=>setGf({...gf,note:e.target.value})} rows={2} placeholder="駐車場・人数など" style={{...ip,resize:'vertical'}}/>
+          {gErr&&<div style={{marginTop:10,background:C.redLight,border:'1px solid '+C.redBorder,color:C.red,padding:'8px 10px',borderRadius:8,fontSize:13,fontWeight:700}}>⚠ {gErr}</div>}
+          <div style={{display:'flex',gap:8,marginTop:14,alignItems:'center'}}>
+            {gf.id&&<button onClick={delG} style={{padding:'9px 14px',border:'1px solid '+C.redBorder,background:'#fff',color:C.red,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>削除</button>}
+            <button onClick={()=>{setGf(null);setGErr('');}} style={{marginLeft:'auto',padding:'9px 16px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>やめる</button>
+            <button onClick={saveG} style={{padding:'9px 20px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:14,fontWeight:800,cursor:'pointer'}}>保存する</button>
+          </div>
+        </div>
+      </div>}
     </div>
   );
 }
