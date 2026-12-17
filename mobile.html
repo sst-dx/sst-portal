@@ -75,7 +75,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden){try
 sb.auth.onAuthStateChange(function(ev,sess){if(ev==='PASSWORD_RECOVERY'){S.recovery=true;if(sess&&sess.user)S.user=sess.user;render();}});
 
 var STATUSES=['未対応','対応中','見積作成済み','現場確認予定','返答待ち','受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中','完了','キャンセル','その他'];
-var COLOR={'未対応':'#8fa0b8','対応中':'#2563eb','見積作成済み':'#7c3aed','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#0e8f5a','製作中':'#0e8f5a','施工中':'#0e8f5a','完了':'#0f2a5c','キャンセル':'#c0392b','受注/製作待ちテント部':'#0e8f5a','受注/施工待ち鉄工部':'#0e8f5a','その他':'#8fa0b8'};
+var COLOR={'未対応':'#dc2626','対応中':'#1d4ed8','見積作成済み':'#0369a1','現場確認予定':'#b45309','返答待ち':'#b45309','受注':'#15803d','受注/製作待ちテント部':'#15803d','受注/施工待ち鉄工部':'#15803d','製作中':'#0f766e','施工中':'#0f766e','完了':'#166534','キャンセル':'#6b7280','その他':'#64748b'};
 var SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
 var WON_START=['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中'];
 function svParts(iso){if(!iso)return ['',''];var d=new Date(iso);function p(n){return String(n).padStart(2,'0');}return [d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),(d.getHours()||d.getMinutes())?p(d.getHours())+':'+p(d.getMinutes()):''];}
