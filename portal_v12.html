@@ -930,6 +930,30 @@ function setupRate(mode){
 function calcItemSetup(p,qty,mode){
   return Math.round(p.setup * setupRate(mode)) * qty;
 }
+// 数量：小数可（例 4.5）。全角数字も受け付ける。小数第2位まで
+function normQtyText(s){
+  return String(s==null?'':s).replace(/[０-９．]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);}).replace(/[^0-9.]/g,'');
+}
+function roundQty(q){ return Math.round(Number(q)*100)/100; }
+// 税込合計から税抜を逆算（税＝税抜×10%の切り捨て、と同じ計算で戻す）
+function exclFromInclFloorTax(total){
+  const t=Math.round(Number(total)||0);
+  if(t<=0) return 0;
+  let s=t-Math.ceil(t/11);
+  while((s+1)+Math.floor((s+1)*0.1)<=t) s++;
+  while(s>0 && s+Math.floor(s*0.1)>t) s--;
+  return (s+Math.floor(s*0.1)===t) ? s : Math.round(t/1.1);
+}
+// 数量入力（小数OK）。入力途中の「4.」なども消えないよう、文字のまま持つ
+function QtyInput({value,onCommit,style}){
+  const [draft,setDraft]=React.useState(String(value));
+  React.useEffect(()=>{ if(roundQty(parseFloat(draft))!==value) setDraft(String(value)); },[value]);
+  return <input type="text" inputMode="decimal" value={draft}
+    onFocus={e=>e.target.select()}
+    onChange={e=>{ const v=normQtyText(e.target.value); setDraft(v); const q=roundQty(parseFloat(v)); if(q>0) onCommit(q); }}
+    onBlur={()=>{ if(!(roundQty(parseFloat(draft))>0)) setDraft(String(value)); }}
+    style={style}/>;
+}
 function calcTotal(item,days,setupMode){
   const p=PRICE_TABLE[item.name];if(!p)return 0;
   return p.base*item.qty + calcItemSetup(p,item.qty,setupMode) + calcExt(p,days)*item.qty;
@@ -1206,8 +1230,8 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
   const seen={};
   cart.forEach(it=>{
     if(it.type==='divider')return;
-    const key=it.custom?it.name+'_c_'+it.base:it.name;
-    if(seen[key]!=null){aggregated[seen[key]].qty+=it.qty;}
+    const key=(it.custom?it.name+'_c_'+it.base:it.name)+(it.memo?'_m_'+it.memo:'');
+    if(seen[key]!=null){aggregated[seen[key]].qty=roundQty(aggregated[seen[key]].qty+it.qty);}
     else{seen[key]=aggregated.length;aggregated.push({...it});}
   });
   const fmtDateRange=(from,to,undef)=>{
@@ -1255,7 +1279,7 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
             <thead><tr><th style={{border:'1px solid #ccc',padding:'8px 12px',background:'#f5f5f5',fontWeight:700}}>商品名</th><th style={{border:'1px solid #ccc',padding:'8px 12px',background:'#f5f5f5',fontWeight:700,textAlign:'right'}}>数量</th></tr></thead>
             <tbody>{aggregated.map((it,i)=>(
               <tr key={i} style={{background:i%2===0?'#fff':'#f9f9f9'}}>
-                <td style={{border:'1px solid #ccc',padding:'8px 12px'}}>{it.name}</td>
+                <td style={{border:'1px solid #ccc',padding:'8px 12px'}}>{it.name}{it.memo?<span style={{color:'#555',fontSize:12}}>（{it.memo}）</span>:null}</td>
                 <td style={{border:'1px solid #ccc',padding:'8px 12px',textAlign:'right',fontWeight:700}}>{it.qty}個</td>
               </tr>
             ))}</tbody>
@@ -1595,10 +1619,11 @@ function LeasePrintContent({ data }){
     const p = item.custom ? item : PRICE_TABLE[item.name];
     if(!p) return [];
     const base=p.base*item.qty;
-    const setup=item.custom ? 0 : calcItemSetup(p,item.qty,setupMode);
+    const setup=item.custom ? 0 : Math.floor(calcItemSetup(p,item.qty,setupMode));
     const ext=extSep ? 0 : calcExt(p,displayDays)*item.qty;
 
     let detail=item.custom ? (item.spec||'') : p.spec;
+    if(item.memo) detail=detail?detail+' ／ '+item.memo:item.memo;
     if(displayDays>1 && !extSep) detail+=` ／ 延長${displayDays-1}日`;
 
     if(dispMode==='perItem' && setup > 0){
@@ -2965,12 +2990,13 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   // editDocDataからカートを復元するヘルパー
   const buildCartFromDoc=(doc)=>{
     if(!doc||!Array.isArray(doc.items)) return [];
-    return doc.items.map(it=>{
+    return doc.items.map((it,i)=>{
       if(it.type==='divider') return {type:'divider', label:it.label||'ブース'};
-      const master = PRICE_TABLE[it.name];
-      if(master) return {name:it.name, qty:it.qty||1, ...master};
-      // マスターにない場合はカスタム扱い
-      return {name:it.name, qty:it.qty||1, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, setup:0, cat:it.cat||'その他', spec:it.spec||'', custom:true, id:'restored-'+it.name};
+      const memo = it.memo||'';
+      const master = !it.custom && PRICE_TABLE[it.name];
+      if(master) return {name:it.name, qty:it.qty||1, ...master, memo};
+      // マスターにない場合はカスタム扱い（同じ名前が複数あっても別の行として扱う）
+      return {name:it.name, qty:it.qty||1, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, setup:0, cat:it.cat||'その他', spec:it.spec||'', custom:true, id:'restored-'+i+'-'+it.name, memo};
     });
   };
 
@@ -2983,9 +3009,10 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const [daysManual,setDays]=useState(()=>editDocData?.days||1);
   const [setupMode,setSetupMode]=useState(()=>editDocData?.setup_mode||'none');
   const [quoteNote,setQuoteNote]=useState(()=>editDocData?.note||'');
-  const [discountType,setDiscountType]=useState('none'); // 'none'=なし / 'amount'=金額値引き / 'percent'=割合値引き
-  const [discountValue,setDiscountValue]=useState(''); // 値引き額 or パーセント
-  const [roundingUnit,setRoundingUnit]=useState(1000); // 0=なし / 100 / 1000 / 10000
+  // 編集時は保存した値引き・端数処理を戻す（保存時の値：discount_type / discount_value / rounding_unit、null は「なし」）
+  const [discountType,setDiscountType]=useState(()=>{const t=editDocData?.discount_type;return (t==='amount'||t==='percent')?t:'none';}); // 'none'=なし / 'amount'=金額値引き / 'percent'=割合値引き
+  const [discountValue,setDiscountValue]=useState(()=>{const t=editDocData?.discount_type;const v=editDocData?.discount_value;return ((t==='amount'||t==='percent')&&v)?String(v):'';}); // 値引き額 or パーセント
+  const [roundingUnit,setRoundingUnit]=useState(()=>editDocData?(Number(editDocData.rounding_unit)||0):1000); // 0=なし / 100 / 1000 / 10000
   const [customerName,setCustomerName]=useState(()=>editDocData?.customer_name||'');
   const [customerHonorific,setCustomerHonorific]=useState(()=>editDocData?.customer_honorific||'御中');
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
@@ -3053,8 +3080,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
       const at=Math.min(insertAt,cart.length);
       let s0=0;for(let j=at-1;j>=0;j--){if(cart[j].type==='divider'){s0=j+1;break;}}
       let e0=cart.length;for(let j=at;j<cart.length;j++){if(cart[j].type==='divider'){e0=j;break;}}
-      let ex=-1;for(let j=s0;j<e0;j++){if(cart[j].name===name&&!cart[j].custom){ex=j;break;}}
-      if(ex>=0){setCart(prev=>prev.map((c,j)=>j===ex?{...c,qty:c.qty+1}:c));}
+      let ex=-1;for(let j=s0;j<e0;j++){if(cart[j].name===name&&!cart[j].custom&&!cart[j].memo){ex=j;break;}}
+      if(ex>=0){setCart(prev=>prev.map((c,j)=>j===ex?{...c,qty:roundQty(c.qty+1)}:c));}
       else{setCart(prev=>[...prev.slice(0,at),{name,qty:1,...item},...prev.slice(at)]);setInsertAt(at+1);}
       return;
     }
@@ -3062,8 +3089,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
       let lastDivIdx=-1;
       for(let j=prev.length-1;j>=0;j--){if(prev[j].type==='divider'){lastDivIdx=j;break;}}
       const sf=lastDivIdx+1;
-      const exist=prev.slice(sf).find(c=>c.name===name&&!c.custom);
-      if(exist) return prev.map((c,j)=>j>=sf&&c.name===name&&!c.custom?{...c,qty:c.qty+1}:c);
+      let exIdx=-1;for(let j=sf;j<prev.length;j++){if(prev[j].name===name&&!prev[j].custom&&!prev[j].memo){exIdx=j;break;}}
+      if(exIdx>=0) return prev.map((c,j)=>j===exIdx?{...c,qty:roundQty(c.qty+1)}:c);
       return [...prev,{name,qty:1,...item}];
     });
   }
@@ -3077,7 +3104,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
     setCustomName('');setCustomSpec('');setCustomPrice('');setShowCustomForm(false);
   }
   function updateQty(id,v,isCustom,idx){
-    const qty=Math.max(1,parseInt(v)||1);
+    const qty=roundQty(parseFloat(v));
+    if(!(qty>0)) return; // 0以下・空は変更しない
     if(typeof idx==='number'){setCart(prev=>prev.map((c,j)=>j===idx?{...c,qty}:c));return;}
     if(isCustom){
       setCart(prev=>prev.map(c=>c.id===id?{...c,qty}:c));
@@ -3085,6 +3113,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
       setCart(prev=>prev.map(c=>c.name===id&&!c.custom?{...c,qty}:c));
     }
   }
+  function updateMemo(idx,memo){ setCart(prev=>prev.map((c,j)=>j===idx?{...c,memo}:c)); }
   function removeFromCart(id,isCustom,idx){
     setInsertAt(null);
     if(typeof idx==='number'){setCart(prev=>prev.filter((_,j)=>j!==idx));return;}
@@ -3226,8 +3255,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               items: cart.map(it=>it.type==='divider'
                 ? {type:'divider', label:it.label}
                 : it.custom
-                  ? {name:it.name, qty:it.qty, cat:it.cat, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, spec:it.spec||'', custom:true}
-                  : {name:it.name, qty:it.qty, cat:it.cat}),
+                  ? {name:it.name, qty:it.qty, cat:it.cat, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, spec:it.spec||'', custom:true, ...(it.memo?{memo:it.memo}:{})}
+                  : {name:it.name, qty:it.qty, cat:it.cat, ...(it.memo?{memo:it.memo}:{})}),
               note: quoteNote||'',
               setup_mode: setupMode,
               days: days,
@@ -3426,7 +3455,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                       {cat}
                     </div>
                     {items.map(item=>{
-                      const inCart=cart.find(c=>c.name===item.name&&!c.custom);
+                      const inCartIdx=cart.findIndex(c=>c.name===item.name&&!c.custom);
+                      const inCart=inCartIdx>=0?cart[inCartIdx]:null;
                       return(
                         <div key={item.name}
                           style={{padding:'7px 12px',borderBottom:'1px solid var(--border-light)',display:'flex',alignItems:'center',justifyContent:'space-between',cursor:'pointer',background:inCart?'#f0fdf4':'#fff',transition:'background 0.1s'}}
@@ -3452,7 +3482,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                             <span style={{fontSize:14,fontWeight:700,color:C.navy}}>¥{item.base.toLocaleString()}</span>
                             {inCart?(
                               <div style={{display:'flex',alignItems:'center',gap:4}}>
-                                <button onClick={()=>{ if(inCart.qty<=1) removeFromCart(item.name,false); else updateQty(item.name,inCart.qty-1,false); }} style={{width:28,height:28,border:'1.5px solid #16a34a',borderRadius:6,background:'#fff',color:'#16a34a',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>−</button>
+                                <button onClick={()=>{ if(inCart.qty<=1) removeFromCart(item.name,false,inCartIdx); else updateQty(item.name,inCart.qty-1,false,inCartIdx); }} style={{width:28,height:28,border:'1.5px solid #16a34a',borderRadius:6,background:'#fff',color:'#16a34a',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>−</button>
                                 <span style={{minWidth:30,textAlign:'center',fontSize:15,fontWeight:800,color:'#16a34a'}}>{inCart.qty}</span>
                                 <button onClick={()=>addToCart(item.name)} style={{width:28,height:28,border:'none',borderRadius:6,background:'#16a34a',color:'#fff',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>＋</button>
                               </div>
@@ -3544,14 +3574,15 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                       </div>
                       <div style={{display:'flex',alignItems:'center',gap:4}}>
                         <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty-1,it.custom,idx)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>－</button>
-                        <input type="number" min="1" value={it.qty}
-                          onChange={e=>updateQty(it.custom?it.id:it.name,parseInt(e.target.value)||1,it.custom,idx)}
-                          onFocus={e=>e.target.select()}
+                        <QtyInput value={it.qty}
+                          onCommit={q=>updateQty(it.custom?it.id:it.name,q,it.custom,idx)}
                           style={{width:48,fontSize:14,fontWeight:800,textAlign:'center',border:'1.5px solid '+C.blue,borderRadius:5,padding:'2px 4px',background:'#fff',color:C.navy}}/>
                         <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty+1,it.custom,idx)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>＋</button>
                         <span style={{fontSize:10,color:'var(--text-muted)'}}>点</span>
                         <span style={{marginLeft:'auto',fontSize:11,fontWeight:700,color:C.navy}}>¥{itemTotal(it,days,setupMode).toLocaleString()}</span>
                       </div>
+                      <input value={it.memo||''} onChange={e=>updateMemo(idx,e.target.value)} placeholder="備考（例：黒、トラス足込み）"
+                        style={{marginTop:3,width:'100%',fontSize:10,border:'1px solid var(--border)',borderRadius:4,padding:'2px 6px',background:'#fff',color:C.text}}/>
                     </div>
                     )}
                     {!collapsedNow&&<div style={{display:'flex',gap:4}}>{divBtn(idx+1)}{itemBtn(idx+1)}</div>}
@@ -6495,11 +6526,18 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
           projectName: doc.project_name||'',
           dateStr: doc.date_str||'',
           staffLastName: lastNameOf(doc.created_by_name),
-          cartSub: doc.total_amount ? Math.round(doc.total_amount/1.1) : 0,
-          tax: doc.total_amount ? doc.total_amount - Math.round(doc.total_amount/1.1) : 0,
+          cartSub: doc.total_amount ? exclFromInclFloorTax(doc.total_amount) : 0,
+          tax: doc.total_amount ? doc.total_amount - exclFromInclFloorTax(doc.total_amount) : 0,
           total: doc.total_amount||0,
           note: editNote,
-          discountAmt: doc.discount_amt||0,
+          discountAmt: Number(doc.discount_amt)||0,
+          ...(()=>{ // 金額指定の値引きは「値引き調整」と「端数調整」に分けて表示（発行時と同じ）
+            const da=Number(doc.discount_amt)||0, dv=Number(doc.discount_value)||0;
+            if(doc.discount_type!=='amount'||!dv||da>=0) return {};
+            const reg=-Math.round(dv/1.1);
+            if(reg<da) return {};
+            return {regularDiscountAmt:reg, roundingDiscountAmt:da-reg};
+          })(),
           docType: leaseDocType,
           setupDateFrom: doc.setup_date_from||null,
           setupDateTo: doc.setup_date_to||null,
