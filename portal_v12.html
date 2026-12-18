@@ -7781,6 +7781,7 @@ function ProjectsPage({user}){
               {editId&&<div><label style={lbl}>経過ログ{logs.length>1&&<span onClick={()=>setLogAll(!logAll)} style={{marginLeft:8,fontSize:11,color:C.blue,cursor:'pointer',fontWeight:700}}>{logAll?'閉じる':'すべて見る（'+logs.length+'件）'}</span>}</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:(logAll?logs:logs.slice(0,1)).map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{new Date(l.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
+              {editId&&<button type="button" disabled={saving} onClick={async()=>{const r0=rows.find(x=>x.id===editId);if(!r0)return;if(await deleteProjectSafe(r0,who)){setRows(p=>p.filter(x=>x.id!==r0.id));setF(blank);setEditId(null);setShow(false);}}} title="重複して登録した案件などを削除します" style={{marginRight:'auto',padding:'9px 14px',border:'1px solid '+C.redBorder,background:'#fff',color:C.red,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>🗑 この案件を削除</button>}
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
               <button disabled={saving} onClick={save} style={{padding:'9px 22px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>{saving?'保存中...':(editId?'更新する':'登録する')}</button>
             </div>
@@ -7974,7 +7975,31 @@ function MemoCards({notes,onMake}){
 }
 function memoBuild(m){if(!m)return '';const t=(m.title||'').trim().replace(/ \/ /g,' ／ ');const b=(m.body||'').trim();if(!t&&!b)return '';const st=(m.staff||'').trim().replace(/\s+/g,'');const rc=(m.recv||'').trim().replace(/\s+/g,'');return '【伝言メモ】'+(m.date||'')+' '+(t||'（件名なし）')+(st?' 担当:'+st:'')+(rc?' 受付:'+rc:'')+(b?' / '+b:'');}
 function memoPreview(notes){const L=memoParse(notes);if(!L.length)return '';const x=L[0];return x.raw?x.body.split('\n')[0]:(x.date.slice(5)+' '+x.title+(L.length>1?'（ほか'+(L.length-1)+'件）':''));}
-function CustomersPage({user}){
+// 案件の削除（重複登録の片付け用）。売上に入っている案件は消さない。
+async function deleteProjectSafe(p,who){
+  try{
+    const sl=await supabase.from('sales').select('id',{count:'exact',head:true}).eq('project_id',p.id);
+    if(sl.count>0){alert('この案件は売上管理に '+sl.count+' 件登録されているので削除できません。\n先に売上管理で外してください。');return false;}
+    const dc=await supabase.from('documents').select('id',{count:'exact',head:true}).eq('project_id',p.id);
+    const fl=await supabase.from('project_files').select('id,storage_path').eq('project_id',p.id);
+    const nf=(fl.data||[]).length;
+    let msg='次の案件を削除します。元に戻せません。\n\n'+(p.number||'')+'　'+(p.customer_name||'')+'\n'+(p.summary||'')+'\n';
+    if(dc.count>0)msg+='\n・紐づいた見積書・請求書 '+dc.count+' 件は発行履歴に残ります（紐づけだけ外れます）';
+    if(nf>0)msg+='\n・添付ファイル '+nf+' 件も一緒に消えます';
+    msg+='\n\nよろしいですか？';
+    if(!window.confirm(msg))return false;
+    const paths=(fl.data||[]).map(x=>x.storage_path).filter(Boolean);
+    if(paths.length)await supabase.storage.from('project-files').remove(paths);
+    const r=await supabase.from('projects').delete().eq('id',p.id).select('id');
+    if(r.error){alert('削除できませんでした: '+r.error.message);return false;}
+    if(!r.data||!r.data.length){alert('削除できませんでした（権限がありません）。');return false;}
+    return true;
+  }catch(e){alert('削除できませんでした: '+e);return false;}
+}
+// 同じ顧客の中で「件名が同じ」か「問合せ日が同じ」案件を重複候補にする
+function dupPjIds(list){const m={};(list||[]).forEach(p=>{const k1='s:'+String(p.summary||'').replace(/\s/g,'');const k2='d:'+String(p.inquiry_date||'').slice(0,10);if(k1.length>2)(m[k1]=m[k1]||[]).push(p.id);if(k2.length>2)(m[k2]=m[k2]||[]).push(p.id);});const s=new Set();Object.values(m).forEach(x=>{if(x.length>1)x.forEach(id=>s.add(id));});return s;}
+
+function CustomersPage({user,setPage}){
   const [rows,setRows]=useState([]);
   const [pjs,setPjs]=useState([]);
   const [loading,setLoading]=useState(true);
@@ -8113,24 +8138,26 @@ function CustomersPage({user}){
                 <td style={{...td,minWidth:200}}><div style={{fontWeight:700,color:C.navy}}>{r.name}{(r.base&&r.base!=='本社')&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:C.textSub,background:C.bg,border:'1px solid '+C.border,borderRadius:8,padding:'1px 6px'}}>{r.base}</span>}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2,maxWidth:320,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{memoPreview(r.notes)}</div>}</td>
                 <td style={{...td,fontSize:12,lineHeight:1.6}}>{(r.contact_person||r.phone||r.fax)?<div>{r.contact_person&&<span style={{fontWeight:700,marginRight:8}}>{r.contact_person}</span>}{r.phone&&<span style={{whiteSpace:'nowrap'}}>{r.phone}</span>}{r.fax&&<span style={{whiteSpace:'nowrap',marginLeft:8,color:C.textMuted}}>FAX {r.fax}</span>}</div>:<span style={{color:C.textMuted}}>-</span>}{r.email&&<div style={{color:C.textSub,wordBreak:'break-all'}}>{r.email}</div>}{r.address&&<div style={{color:C.textMuted}}>{r.address}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].last||'-'}</td>
-                <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件</td>
+                <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件{dupPjIds(s.list).size>0&&<div onClick={()=>setOpenId(r.id)} title="同じ件名か同じ問合せ日の案件があります。押すと案件履歴が開きます" style={{fontSize:11,fontWeight:800,color:C.red,cursor:'pointer'}}>⚠ 重複？</div>}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{yen(s.amt)}</td>
                 <td style={{...td,whiteSpace:'nowrap',textAlign:'right'}}><button onClick={()=>setOpenId(openId===r.id?null:r.id)} style={{padding:'5px 12px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer'}}>{isOpen?'閉じる':'案件履歴'}</button><button onClick={()=>openEdit(r)} style={{padding:'5px 8px',border:'none',background:'none',fontSize:12,fontWeight:700,color:C.textSub,cursor:'pointer',marginLeft:4}}>編集</button><button onClick={()=>delCustomer(r)} style={{padding:'5px 6px',border:'none',background:'none',fontSize:12,color:C.red,cursor:'pointer',opacity:.7}}>削除</button></td>
               </tr>
               {isOpen&&<tr><td colSpan={6} style={{...td,background:C.bg,padding:'10px 16px 14px'}}><div style={{position:'sticky',left:0,width:'calc(100vw - 340px)',maxWidth:1000,minWidth:320}}>
-                <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）</div>
+                <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>{r.name} の案件履歴（{s.n}件）<span style={{fontWeight:600,color:C.textMuted,marginLeft:8}}>「開く」で案件管理の編集画面へ</span></div>
+                {dupPjIds(s.list).size>0&&<div style={{fontSize:12,fontWeight:700,color:C.red,background:C.redLight,border:'1px solid '+C.redBorder,borderRadius:8,padding:'6px 10px',marginBottom:8}}>⚠ 同じ件名か同じ問合せ日の案件が {dupPjIds(s.list).size} 件あります（赤い行）。二重に登録したものなら、片方を「削除」してください。</div>}
                 {r.notes&&<MemoCards notes={r.notes} onMake={x=>makePj(r,x)}/>}
                 {s.list.length===0?<div style={{fontSize:12,color:C.textMuted}}>この顧客の案件はまだありません。</div>:
                 <table style={{width:'100%',borderCollapse:'collapse'}}><tbody>
-                  {s.list.map(p=>(<tr key={p.id}>
-                    <td style={{...td,fontWeight:700,color:C.navy,background:'#fff',minWidth:160}}>{p.summary}</td>
+                  {s.list.map(p=>{const dp=dupPjIds(s.list).has(p.id);return(<tr key={p.id} style={dp?{boxShadow:'inset 4px 0 0 '+C.red}:undefined}>
+                    <td style={{...td,fontWeight:700,color:C.navy,background:dp?C.redLight:'#fff',minWidth:160}}>{dp&&<span style={{fontSize:10,fontWeight:800,color:C.red,marginRight:6}}>重複？</span>}{p.summary}</td>
                     <td style={{...td,color:C.textSub,whiteSpace:'nowrap',background:'#fff'}}>{p.number}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.inquiry_date||''}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.department||'テント部'}</td>
                     <td style={{...td,textAlign:'right',whiteSpace:'nowrap',background:'#fff'}}>{yen(p.amount)}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.status}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}><button onClick={()=>setFilesFor({col:'project_id',id:p.id,label:(p.number||'')+'　'+r.name+'　'+(p.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'4px 10px',border:'1px solid '+(fileMap[p.id]?C.blueBorder:C.border),background:fileMap[p.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[p.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap'}}>📎 書類{fileMap[p.id]?' '+fileMap[p.id]:''}</button></td>
-                  </tr>))}
+                    <td style={{...td,whiteSpace:'nowrap',background:dp?C.redLight:'#fff'}}><button onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="案件管理でこの案件の編集画面を開きます" style={{padding:'4px 10px',border:'1px solid '+C.navy,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer'}}>開く</button><button onClick={async()=>{if(await deleteProjectSafe({...p,customer_name:p.customer_name||r.name},mWho))setPjs(x=>x.filter(y=>y.id!==p.id));}} title="この案件を削除（重複の片付けなど）" style={{padding:'4px 8px',border:'none',background:'none',fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',marginLeft:2}}>削除</button></td>
+                  </tr>);})}
                 </tbody></table>}
               </div></td></tr>}
               </React.Fragment>);
@@ -8377,7 +8404,7 @@ function App(){
     mypage:<MyPage user={user}/>,
     workorder:<WorkOrderPage user={user}/>,
     projects:<ProjectsPage user={user}/>,
-    customers:<CustomersPage user={user}/>,
+    customers:<CustomersPage user={user} setPage={setPage}/>,
     sales:<SalesPage user={user}/>,
   };
   return(
