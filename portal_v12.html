@@ -1266,7 +1266,21 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
     </div>
   );
 }
-function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraControls}){
+function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraControls, pdfName, pdfPid}){
+  const pdfOpenedAt=React.useRef(Date.now());
+  const printWithName=async()=>{
+    const old=document.title;let no='';
+    try{if(pdfPid){const r=await supabase.from('projects').select('number').eq('id',pdfPid).maybeSingle();no=(r.data&&r.data.number)||'';}
+      else if(window.__lastPj&&window.__lastPj.at>=pdfOpenedAt.current)no=window.__lastPj.number||'';}catch(e){}
+    const d=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+    const kind=docType==='invoice'?'請求書':'見積書';
+    const nm=[String(pdfName||'').trim(),no||(kind+'_'+d)].filter(Boolean).join('_').replace(/[\\/:*?"<>|\s]+/g,'_');
+    document.title=nm||old;
+    let done=false;const restore=()=>{if(done)return;done=true;document.title=old;window.removeEventListener('afterprint',restore);};
+    window.addEventListener('afterprint',restore);
+    window.print();
+    setTimeout(restore,120000);
+  };
   const [printScale, setPrintScale] = React.useState(100);
   const [issued, setIssued] = React.useState(false);
   const [issuing, setIssuing] = React.useState(false);
@@ -1412,7 +1426,7 @@ function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraCont
           issued||issuing,
           issuing?0.7:1
         )}
-        {sideBtn(()=>window.print(),'#0f2a5c','印刷・PDF保存','🖨️')}
+        {sideBtn(()=>printWithName(),'#0f2a5c','印刷・PDF保存','🖨️')}
         <div style={{background:'rgba(255,255,255,0.08)',borderRadius:10,padding:'10px 10px 8px'}}>
           <div style={{fontSize:11,color:'rgba(255,255,255,0.8)',fontWeight:700,marginBottom:6}}>印刷の大きさ</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:4}}>{[100,90,80,70].map(v=>(<button key={v} onClick={()=>setPrintScale(v)} style={{padding:'6px 0',borderRadius:6,border:'none',fontSize:12,fontWeight:700,cursor:'pointer',background:printScale===v?'#fff':'rgba(255,255,255,0.15)',color:printScale===v?'#0f2a5c':'#fff'}}>{v}%</button>))}</div>
@@ -3152,7 +3166,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
         />
       )}
       {showPdf&&cart.length>0&&(
-      <PrintModal
+      <PrintModal pdfName={customerName}
           onClose={()=>setShowPdf(false)}
           docType={docType}
           onToggleDoc={()=>setDocType(t=>t==='estimate'?'invoice':'estimate')}
@@ -3998,7 +4012,7 @@ function AwningPage({addActivity}){
           ):(
             <>
             {showAwningPdf&&(
-              <PrintModal onClose={()=>setShowAwningPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+              <PrintModal pdfName={clientName} onClose={()=>setShowAwningPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
                 const calc=(pdfMode==='電手動'?result.elecCalc:result.manualCalc)||result.manualCalc||result.elecCalc;
                 const usedMode=(pdfMode==='電手動'&&result.elecCalc)||!result.manualCalc?'電手動':'手動';
                 const dsc=discount?parseInt(discount):0;
@@ -4333,6 +4347,7 @@ async function linkQuoteToProject(o){
     const {error:de}=await supabase.from('documents').update({project_id:pid}).eq('id',o.docId);
     if(de)return {error:'見積書の紐づけ: '+de.message};
     await log(pid,o.invoice?'請求書を発行':'見積書を発行',(o.docLabel||'見積書')+' ¥'+amount.toLocaleString());
+    try{window.__lastPj={number,customer:name,at:Date.now()};}catch(e){}
     return {pid,created,number};
   }catch(e){return {error:String(e&&e.message||e)};}
 }
@@ -4546,7 +4561,7 @@ function FabricPage(){
   return(
     <div>
     {showFabricPdf&&cart.length>0&&(
-      <PrintModal
+      <PrintModal pdfName={fabCustomer}
         onClose={()=>setShowFabricPdf(false)}
         docType="estimate"
         onIssue={async (pdfBlob)=>{
@@ -4642,8 +4657,9 @@ function FabricPage(){
             <button onClick={addExtraItem} style={{background:C.navy,color:'#fff',border:'none',borderRadius:6,padding:'5px 12px',fontSize:12,fontWeight:700,cursor:'pointer'}}>＋ 項目を追加</button>
           </div>
           <FabricPresetBtns onAdd={(name,detail,amount)=>setExtraItems(prev=>[...prev,{id:'ex_'+Date.now(),name,detail,amount:String(amount)}])}/>
-          {extraItems.map(it=>(
+          {extraItems.map((it,ix)=>(
             <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,marginBottom:6}}>
+              <div style={{display:'flex',flexDirection:'column',gap:2,flex:'0 0 auto'}}>{[[-1,'▲','上へ'],[1,'▼','下へ']].map(([d,ic,tt])=>{const off=ix+d<0||ix+d>=extraItems.length;return <button key={d} type="button" title={tt} disabled={off} onClick={()=>setExtraItems(prev=>{const a=[...prev];const j=ix+d;if(j<0||j>=a.length)return prev;[a[ix],a[j]]=[a[j],a[ix]];return a;})} style={{width:22,height:15,lineHeight:'13px',padding:0,fontSize:9,border:'1px solid '+C.border,borderRadius:4,background:off?'#f1f5f9':'#fff',color:off?'#cbd5e1':C.navy,cursor:off?'default':'pointer'}}>{ic}</button>;})}</div>
               <input value={it.name} onChange={ev=>updateExtraItem(it.id,'name',ev.target.value)} placeholder="項目名（例：処分代）"
                 style={{flex:'0 0 160px',background:'#f8fafd',border:'1.5px solid '+C.border,borderRadius:6,padding:'6px 8px',fontSize:11}}/>
               <input value={it.detail||''} onChange={ev=>updateExtraItem(it.id,'detail',ev.target.value)} placeholder="内容・備考（任意）"
@@ -4880,7 +4896,7 @@ function FreePage(){
   return (
     <div style={{maxWidth:900,margin:'0 auto',padding:'24px 20px'}}>
       {showPdf&&(
-        <PrintModal onClose={()=>setShowPdf(false)} onIssue={async (pdfBlob)=>{
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)} onIssue={async (pdfBlob)=>{
           const {data:{user:u}} = await supabase.auth.getUser();
           const {data:inserted, error} = await supabase.from('documents').insert({
             doc_type: 'free_estimate',
@@ -5005,7 +5021,7 @@ function IronPage(){
   return(
     <div>
       {showPdf&&lines.length>0&&(
-        <PrintModal onClose={()=>setShowPdf(false)}>
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)}>
           <IronPrintContent lines={lines} customer={customer} subject={subject}
             unitPrice={unitPrice} lineTotal={lineTotal} sub={sub}
             adj={adj} adjLabel={adjustLabel} subAdj={subAdj} tax={tax} total={total}/>
@@ -5427,7 +5443,7 @@ function CurtainPage(){
   return(
     <div>
       {showPdf&&(
-        <PrintModal onClose={()=>setShowPdf(false)}>
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)}>
           <CurtainPrintContent
             customer={customer} subject={subject}
             piaCnt={piaCnt} piaTotal={piaTotal}
@@ -5779,7 +5795,7 @@ function PawloPage({ addActivity }){
   return(
     <div>
     {showPdf&&(
-      <PrintModal onClose={()=>setShowPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+      <PrintModal pdfName={clientName} onClose={()=>setShowPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
         const {data:{user:u}} = await supabase.auth.getUser();
         const {data:inserted, error} = await supabase.from('documents').insert({
           doc_type: 'pawlo_estimate',
@@ -6325,21 +6341,21 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
   return ReactDOM.createPortal(
     <>
     {showPdfView && doc.doc_type==='fabric_estimate' && doc.snapshot && (
-      <PrintModal onClose={()=>setShowPdfView(false)} docType="estimate">
+      <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType="estimate">
         <FabricPrintContent results={doc.snapshot.results||[]} extraItems={doc.snapshot.extraItems||[]} adjust={doc.snapshot.adjust} customer={doc.snapshot.customer} subject={doc.snapshot.subject} honorific={doc.snapshot.honorific} billNote={doc.snapshot.billNote}/>
       </PrintModal>
     )}
     {showPdfView && doc.doc_type==='awning_estimate' && doc.snapshot && doc.snapshot.result && (
-      <PrintModal onClose={()=>setShowPdfView(false)} docType="estimate">
+      <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType="estimate">
         <AwningPrintContent r={doc.snapshot.result} qty={doc.snapshot.qty||1} mode={doc.snapshot.mode||'手動'} discount={doc.snapshot.discount||0}/>
       </PrintModal>
     )}
     {showPdfView && doc.doc_type==='free_estimate' && Array.isArray(doc.items) && (()=>{const tot=Math.round(Number(doc.total_amount)||0);const subT=Math.round(tot/1.1);return(
-      <PrintModal onClose={()=>setShowPdfView(false)}>
+      <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)}>
         <FreePrintContent quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'','御中')} lines={doc.items} subTotal={subT} tax={tot-subT} total={tot} billNote={doc.note||''}/>
       </PrintModal>);})()}
     {showPdfView && isLease && (
-      <PrintModal onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
+      <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
         <LeasePrintContent data={{
           items: Array.isArray(doc.items)?doc.items:[],
           days: doc.days||1,
@@ -7342,7 +7358,7 @@ function printPjSheet(r,by){
     const dueL=r.department==='制作部'?'本番日・納期':'納品予定日';
     const now=new Date();
     const cell=(l,v,cls)=>'<th>'+l+'</th><td'+(cls?' class="'+cls+'"':'')+'>'+(v||'<span class="nil">—</span>')+'</td>';
-    let h='<!DOCTYPE html><html><head><meta charset="utf-8"><title>伝言メモ '+E(r.number||'')+' '+E(r.customer_name||'')+'</title><style>'+
+    let h='<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+E(String((r.customer_name||'')+'_'+(r.number||'')+'_伝言メモ').replace(/[\\/:*?"<>|\s]+/g,'_'))+'</title><style>'+
       '@page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}'+
       'body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;color:#000;background:#e9edf3}'+
       '.bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:13px;flex-wrap:wrap}'+
@@ -7999,6 +8015,70 @@ async function deleteProjectSafe(p,who){
 // 同じ顧客の中で「件名が同じ」か「問合せ日が同じ」案件を重複候補にする
 function dupPjIds(list){const m={};(list||[]).forEach(p=>{const k1='s:'+String(p.summary||'').replace(/\s/g,'');const k2='d:'+String(p.inquiry_date||'').slice(0,10);if(k1.length>2)(m[k1]=m[k1]||[]).push(p.id);if(k2.length>2)(m[k2]=m[k2]||[]).push(p.id);});const s=new Set();Object.values(m).forEach(x=>{if(x.length>1)x.forEach(id=>s.add(id));});return s;}
 
+// 顧客名の比較用（株式会社・(株)・様・空白などを無視）
+function custKey(n){return String(n||'').toLowerCase().replace(/（/g,'(').replace(/）/g,')').replace(/\((株|有|同|一財|一社|公財|公社)\)|㈱|㈲|株式会社|有限会社|合同会社|一般社団法人|一般財団法人|公益財団法人|公益社団法人|様|御中|[\s　]/g,'');}
+function custDupGroups(rows){const m={};(rows||[]).forEach(r=>{const k=custKey(r.name);if(k)(m[k]=m[k]||[]).push(r);});return Object.values(m).filter(x=>x.length>1);}
+// drops を keep にまとめる。案件・訪問・来客・添付・別名を付け替えてから drops を削除。売上に入っている顧客は消さない。
+async function mergeCustomers(keep,drops){
+  for(const d of drops){const s=await supabase.from('sales').select('id',{count:'exact',head:true}).eq('customer_id',d.id);if(s.count>0)return '「'+d.name+'」は売上管理に '+s.count+' 件登録されているので消せません。こちらを「残す」側にしてください。';}
+  const fill={};['kana','contact_person','phone','email','fax','address'].forEach(k=>{if(!String(keep[k]||'').trim()){const v=drops.map(d=>d[k]).find(x=>String(x||'').trim());if(v)fill[k]=v;}});
+  const nts=[keep.notes,...drops.map(d=>d.notes)].filter(x=>String(x||'').trim());if(nts.length>1)fill.notes=nts.join('\n');
+  for(const d of drops){
+    const r=await supabase.from('projects').update({customer_id:keep.id,customer_name:keep.name}).eq('customer_id',d.id);if(r.error)return '案件の付け替え: '+r.error.message;
+    await supabase.from('projects').update({customer_id:keep.id,customer_name:keep.name}).is('customer_id',null).eq('customer_name',d.name);
+    for(const tb of ['project_files','visits','guest_visits','customer_aliases']){const x=await supabase.from(tb).update({customer_id:keep.id}).eq('customer_id',d.id);if(x.error)return tb+' の付け替え: '+x.error.message;}
+    if(d.name!==keep.name)await supabase.from('customer_aliases').insert({alias:d.name,customer_id:keep.id}).then(()=>{},()=>{});
+    const del=await supabase.from('customers').delete().eq('id',d.id).select('id');if(del.error)return '顧客の削除: '+del.error.message;if(!del.data||!del.data.length)return '「'+d.name+'」を削除できませんでした（権限がありません）';
+  }
+  if(Object.keys(fill).length){const u=await supabase.from('customers').update(fill).eq('id',keep.id);if(u.error)return '連絡先の引き継ぎ: '+u.error.message;}
+  return '';
+}
+function CustMergeModal({rows,pjs,onClose,onDone}){
+  const groups=custDupGroups(rows);
+  const [keepSel,setKeepSel]=useState({});
+  const [busy,setBusy]=useState(false);
+  const [msg,setMsg]=useState('');
+  const [ma,setMa]=useState('');const [mb,setMb]=useState('');
+  const cnt=c=>(pjs||[]).filter(p=>p.customer_id===c.id||(!p.customer_id&&p.customer_name===c.name)).length;
+  const byName=n=>rows.find(r=>r.name===String(n||'').trim());
+  const run=async(keep,drops)=>{
+    if(!keep||!drops.length)return;
+    if(!window.confirm('「'+keep.name+'」に、次の顧客をまとめます。\n\n'+drops.map(d=>'・'+d.name+'（案件 '+cnt(d)+' 件）').join('\n')+'\n\n案件・訪問・来客・添付書類を「'+keep.name+'」に付け替えて、まとめた側の顧客は削除します。空いている連絡先は引き継ぎます。元に戻せません。よろしいですか？'))return;
+    setBusy(true);setMsg('');const e=await mergeCustomers(keep,drops);setBusy(false);
+    if(e){setMsg('⚠ '+e);return;}
+    setMsg('✓ 「'+keep.name+'」にまとめました');setMa('');setMb('');setKeepSel({});if(onDone)onDone();
+  };
+  const inp={width:'100%',padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:14,boxSizing:'border-box',fontFamily:'inherit'};
+  const btn={padding:'8px 16px',border:'none',borderRadius:8,background:C.navy,color:'#fff',fontSize:13,fontWeight:800,cursor:busy?'wait':'pointer',fontFamily:'inherit',opacity:busy?.6:1};
+  const card=(c,on,pick)=>(<label key={c.id} style={{display:'flex',gap:10,alignItems:'flex-start',padding:'8px 10px',border:'1px solid '+(on?C.navy:C.border),borderRadius:8,background:on?C.blueLight:'#fff',cursor:'pointer',marginBottom:6}}><input type="radio" checked={on} onChange={pick} style={{marginTop:4}}/><div style={{fontSize:13,lineHeight:1.6}}><b style={{color:C.navy}}>{c.name}</b>　<span style={{color:C.textSub}}>案件 {cnt(c)} 件</span>{on&&<span style={{marginLeft:8,fontSize:11,fontWeight:800,color:C.green}}>← これを残す</span>}<div style={{color:C.textMuted,fontSize:12}}>{[c.contact_person,c.phone,c.email,c.address].filter(Boolean).join('　')||'連絡先なし'}</div></div></label>);
+  const A=byName(ma),B=byName(mb);
+  return ReactDOM.createPortal(
+    <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'40px 16px',overflowY:'auto'}}>
+      <div style={{background:'#fff',borderRadius:12,padding:'20px 22px',width:'100%',maxWidth:660,boxShadow:'0 10px 40px rgba(0,0,0,.2)'}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:6}}><div style={{fontSize:18,fontWeight:800,color:C.navy}}>重複している顧客をまとめる</div><button onClick={onClose} disabled={busy} style={{marginLeft:'auto',width:34,height:34,borderRadius:8,border:'1px solid '+C.border,background:'#fff',color:C.textSub,fontSize:16,cursor:'pointer'}}>✕</button></div>
+        <div style={{fontSize:12,color:C.textSub,lineHeight:1.7,marginBottom:12}}>同じお客様が2つ以上に分かれて登録されているときに、1つにまとめます。案件・訪問・来客・添付書類は「残す」顧客に移り、もう片方は削除されます。売上管理に入っている顧客は「残す」側にしてください。</div>
+        {msg&&<div style={{fontSize:13,fontWeight:700,color:msg.startsWith('⚠')?C.red:C.green,marginBottom:10}}>{msg}</div>}
+        <div style={{fontSize:13,fontWeight:800,color:C.navy,margin:'4px 0 8px'}}>名前がよく似ている顧客（{groups.length} 組）</div>
+        {groups.length===0?<div style={{fontSize:13,color:C.textMuted,marginBottom:12}}>見つかりませんでした。</div>:groups.map((g,i)=>{const kid=keepSel[i]||[...g].sort((x,y)=>cnt(y)-cnt(x))[0].id;return(
+          <div key={g.map(c=>c.id).join()} style={{border:'1px solid '+C.borderLight,borderRadius:10,padding:'10px 12px',marginBottom:12}}>
+            <div style={{fontSize:12,fontWeight:700,color:C.textSub,marginBottom:6}}>候補 {i+1}：残す顧客を選んでください</div>
+            {g.map(c=>card(c,c.id===kid,()=>setKeepSel({...keepSel,[i]:c.id})))}
+            <button disabled={busy} onClick={()=>run(g.find(c=>c.id===kid),g.filter(c=>c.id!==kid))} style={btn}>選んだ顧客にまとめる</button>
+          </div>);})}
+        <div style={{borderTop:'1px solid '+C.borderLight,paddingTop:12,marginTop:4}}>
+          <div style={{fontSize:13,fontWeight:800,color:C.navy,marginBottom:4}}>名前が違っていて上に出てこないとき</div>
+          <div style={{fontSize:12,color:C.textMuted,marginBottom:8}}>顧客名を入れて選んでください（候補が出ます）。</div>
+          <datalist id="cust-merge-list">{rows.map(r=><option key={r.id} value={r.name}/>)}</datalist>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+            <div><div style={{fontSize:12,fontWeight:700,color:C.green,marginBottom:3}}>残す顧客</div><input style={inp} list="cust-merge-list" value={ma} onChange={e=>setMa(e.target.value)} placeholder="残す顧客名"/>{ma&&<div style={{fontSize:11,color:A?C.textSub:C.red,marginTop:3}}>{A?'案件 '+cnt(A)+' 件':'この名前の顧客はありません'}</div>}</div>
+            <div><div style={{fontSize:12,fontWeight:700,color:C.red,marginBottom:3}}>まとめて消す顧客</div><input style={inp} list="cust-merge-list" value={mb} onChange={e=>setMb(e.target.value)} placeholder="消す顧客名"/>{mb&&<div style={{fontSize:11,color:B?C.textSub:C.red,marginTop:3}}>{B?'案件 '+cnt(B)+' 件':'この名前の顧客はありません'}</div>}</div>
+          </div>
+          <button disabled={busy||!A||!B||A.id===B.id} onClick={()=>run(A,[B])} style={{...btn,marginTop:10,opacity:(busy||!A||!B||A.id===B.id)?.4:1}}>右の顧客を左にまとめる</button>
+        </div>
+      </div>
+    </div>,document.body);
+}
+
 function CustomersPage({user,setPage}){
   const [rows,setRows]=useState([]);
   const [pjs,setPjs]=useState([]);
@@ -8009,6 +8089,7 @@ function CustomersPage({user,setPage}){
   const [q,setQ]=useState('');
   const [editId,setEditId]=useState(null);
   const [openId,setOpenId]=useState(null);
+  const [mergeOpen,setMergeOpen]=useState(false);
   const [filesFor,setFilesFor]=useState(null);
   const [fileMap,setFileMap]=useState({});
   const loadFileCounts=()=>{supabase.from('project_files').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setFileMap(m);});};
@@ -8117,6 +8198,7 @@ function CustomersPage({user,setPage}){
       </div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         <button onClick={openNew} style={{padding:'9px 18px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 新規顧客登録</button>
+        <button onClick={()=>setMergeOpen(true)} title="同じお客様が2つ以上に分かれて登録されているときに1つにまとめます" style={{padding:'9px 14px',background:'#fff',color:C.navy,border:'1px solid '+C.navy,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>🔗 重複顧客をまとめる{custDupGroups(rows).length?'（候補 '+custDupGroups(rows).length+' 組）':''}</button>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="顧客名・担当者・電話・住所で検索（絞り込むと案件履歴が開きます）" style={{...inp,maxWidth:340}}/>
         <span style={{fontSize:12,color:C.textSub}}>{(loading||ldErr)&&rows.length===0?'—':searched.length}件</span>
       </div>
@@ -8165,6 +8247,7 @@ function CustomersPage({user,setPage}){
           </tbody>
         </table>
       </div>
+      {mergeOpen&&<CustMergeModal rows={rows} pjs={pjs} onClose={()=>setMergeOpen(false)} onDone={load}/>}
       {filesFor&&<FilesModal target={filesFor} user={user} onClose={()=>setFilesFor(null)} onChange={loadFileCounts}/>}
 
       {show&&ReactDOM.createPortal(
