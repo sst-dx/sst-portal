@@ -1201,6 +1201,42 @@ function BillPaymentInfo(){
   );
 }
 
+// 保存したリース見積（documents）から見積画面のカートを作る
+function leaseCartFromDoc(doc){
+  if(!doc||!Array.isArray(doc.items)) return [];
+  return doc.items.map((it,i)=>{
+    if(it.type==='divider') return {type:'divider', label:it.label||'ブース'};
+    const memo = it.memo||'';
+    const master = !it.custom && PRICE_TABLE[it.name];
+    if(master) return {name:it.name, qty:it.qty||1, ...master, memo};
+    // マスターにない場合はカスタム扱い（同じ名前が複数あっても別の行として扱う）
+    return {name:it.name, qty:it.qty||1, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, setup:0, cat:it.cat||'その他', spec:it.spec||'', custom:true, id:'restored-'+i+'-'+it.name, memo};
+  });
+}
+// 案件の画面から積み込み指示書を出すボタン（その案件のいちばん新しいリース見積から作る）
+function PjLoadingSheetButton({project,style,label,onSaved}){
+  const [doc,setDoc]=React.useState(null);
+  const [busy,setBusy]=React.useState(false);
+  const open=async()=>{
+    if(!project||!project.id) return;
+    setBusy(true);
+    const {data,error}=await supabase.from('documents').select('*').eq('project_id',project.id).in('doc_type',['lease_estimate','lease_invoice']).is('deleted_at',null).order('created_at',{ascending:false}).limit(1);
+    setBusy(false);
+    if(error){alert('見積書を読み込めませんでした: '+error.message);return;}
+    const d=(data||[])[0];
+    if(!d){alert('この案件にはリース見積がまだ紐づいていません。見積書を作るか、「見積」から紐づけてください。');return;}
+    setDoc(d);
+  };
+  return <>
+    <button type="button" disabled={busy} onClick={open} title="この案件のリース見積から積み込み指示書を出します" style={style||{padding:'4px 10px',border:'1px solid #2d6a4f',background:'#f0fdf4',borderRadius:6,fontSize:12,fontWeight:700,color:'#2d6a4f',cursor:'pointer',whiteSpace:'nowrap'}}>{busy?'読み込み中…':(label||'🔆 積み込み指示書')}</button>
+    {doc&&ReactDOM.createPortal(<LoadingSheetModal z={10050} onClose={()=>setDoc(null)} onSaved={onSaved} projectId={project.id}
+      cart={leaseCartFromDoc(doc)} customerName={doc.customer_name||project.customer_name||''} customerHonorific={doc.customer_honorific||'御中'}
+      projectName={doc.project_name||project.summary||''} dateStr={doc.date_str||''}
+      setupDateFrom={doc.setup_date_from||''} setupDateTo={doc.setup_date_to||''} eventDateFrom={doc.event_date_from||''} eventDateTo={doc.event_date_to||''}
+      teardownDateFrom={doc.teardown_date_from||''} teardownDateTo={doc.teardown_date_to||''}
+      setupUndef={!!doc.setup_undef} eventUndef={!!doc.event_undef} teardownUndef={!!doc.teardown_undef}/>,document.body)}
+  </>;
+}
 async function saveLoadingSheet(p){
   try{
     const {data:{user:u}}=await supabase.auth.getUser();
@@ -1209,10 +1245,15 @@ async function saveLoadingSheet(p){
     const dup=(prev.data||[]).find(row=>keyOf(row.payload||{})===keyOf(p));
     if(dup) return dup.id;
     const r=await supabase.from('loading_sheets').insert({user_id:u?.id||null,user_name:(u?.user_metadata?.display_name)||u?.email||'不明',customer_name:p.customerName||'',project_name:p.projectName||'',payload:p}).select('id').single();
+    // 案件から出した指示書は案件の経過ログに残す（案件のIDは payload.projectId に保存）
+    if(r.data?.id && p.projectId){
+      const n=(p.cart||[]).filter(it=>it&&it.type!=='divider').length;
+      await supabase.from('project_logs').insert({project_id:p.projectId,actor:(u?.user_metadata?.display_name)||u?.email||'',action:'積み込み指示書を発行',detail:(p.projectName||p.customerName||'')+'　'+n+'品目'}).then(()=>{},()=>{});
+    }
     return r.data?.id||null;
   }catch(e){ console.warn('sheet save failed',e); return null; }
 }
-function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,initialNote,viewOnly}){
+function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,initialNote,viewOnly,projectId,onSaved,z}){
   const printRef=React.useRef(null);
   const [freeNote,setFreeNote]=React.useState(initialNote||'');
   const sheetIdRef=React.useRef(null);
@@ -1220,7 +1261,7 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
   noteRef.current=freeNote;
   React.useEffect(()=>{
     if(viewOnly) return;
-    (async()=>{ sheetIdRef.current=await saveLoadingSheet({cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,freeNote:''}); })();
+    (async()=>{ sheetIdRef.current=await saveLoadingSheet({cart,customerName,customerHonorific,projectName,dateStr,setupDateFrom,setupDateTo,eventDateFrom,eventDateTo,teardownDateFrom,teardownDateTo,setupUndef,eventUndef,teardownUndef,freeNote:'',...(projectId?{projectId}:{})}); if(onSaved) onSaved(); })();
     return ()=>{
       const id=sheetIdRef.current; const note=noteRef.current;
       if(id&&note){ supabase.from('loading_sheets').select('payload').eq('id',id).single().then(({data})=>{ if(data) supabase.from('loading_sheets').update({payload:{...data.payload,freeNote:note}}).eq('id',id); }); }
@@ -1252,7 +1293,7 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
   const infoRowStyle={padding:'3px 0',fontSize:13,display:'flex',gap:8};
   const labelStyle={fontWeight:700,color:'#555',minWidth:80,flexShrink:0};
   return(
-    <div onClick={e=>{if(e.target===e.currentTarget)onClose();}} style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'rgba(0,0,0,0.55)',zIndex:3000,display:'flex',alignItems:'center',justifyContent:'center'}}>
+    <div onClick={e=>{if(e.target===e.currentTarget)onClose();}} style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'rgba(0,0,0,0.55)',zIndex:z||3000,display:'flex',alignItems:'center',justifyContent:'center'}}>
       <div style={{background:'#fff',borderRadius:10,width:'90%',maxWidth:680,maxHeight:'90vh',overflow:'auto',padding:24}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
           <h2 style={{margin:0,fontSize:18,fontWeight:700}}>積み込み指示書</h2>
@@ -2988,17 +3029,7 @@ function Dashboard({setPage, activityLog, todayShiftCount=0, user}){
 }
 function QuotePage({addActivity, user, editDocData, onEditComplete}){
   // editDocDataからカートを復元するヘルパー
-  const buildCartFromDoc=(doc)=>{
-    if(!doc||!Array.isArray(doc.items)) return [];
-    return doc.items.map((it,i)=>{
-      if(it.type==='divider') return {type:'divider', label:it.label||'ブース'};
-      const memo = it.memo||'';
-      const master = !it.custom && PRICE_TABLE[it.name];
-      if(master) return {name:it.name, qty:it.qty||1, ...master, memo};
-      // マスターにない場合はカスタム扱い（同じ名前が複数あっても別の行として扱う）
-      return {name:it.name, qty:it.qty||1, base:it.base||0, ext1w:it.ext1w||0, ext4w:it.ext4w||0, ext4wplus:it.ext4wplus||0, setup:0, cat:it.cat||'その他', spec:it.spec||'', custom:true, id:'restored-'+i+'-'+it.name, memo};
-    });
-  };
+  const buildCartFromDoc=leaseCartFromDoc;
 
   const [cart,setCart]=useState(()=>buildCartFromDoc(editDocData));
   const [insertAt,setInsertAt]=useState(null);
@@ -3192,6 +3223,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
           setupUndef={setupUndef}
           eventUndef={eventUndef}
           teardownUndef={teardownUndef}
+          projectId={(quoteLink.projectId&&!String(quoteLink.projectId).startsWith('__'))?quoteLink.projectId:(quoteLink.projectId?null:(editDocData?.project_id||null))}
         />
       )}
       {showPdf&&cart.length>0&&(
@@ -7979,6 +8011,7 @@ function ProjectsPage({user}){
             </div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               {editId&&<button type="button" disabled={saving} onClick={async()=>{const r0=rows.find(x=>x.id===editId);if(!r0)return;if(await deleteProjectSafe(r0,who)){setRows(p=>p.filter(x=>x.id!==r0.id));setF(blank);setEditId(null);setShow(false);}}} title="重複して登録した案件などを削除します" style={{marginRight:'auto',padding:'9px 14px',border:'1px solid '+C.redBorder,background:'#fff',color:C.red,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>🗑 この案件を削除</button>}
+              {editId&&<PjLoadingSheetButton project={rows.find(x=>x.id===editId)} onSaved={()=>loadLogs(editId)} style={{padding:'9px 14px',border:'1px solid #2d6a4f',background:'#f0fdf4',color:'#2d6a4f',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}/>}
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
               <button disabled={saving} onClick={save} style={{padding:'9px 22px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>{saving?'保存中...':(editId?'更新する':'登録する')}</button>
             </div>
@@ -8434,7 +8467,7 @@ function CustomersPage({user,setPage}){
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.department||'テント部'}</td>
                     <td style={{...td,textAlign:'right',whiteSpace:'nowrap',background:'#fff'}}>{yen(p.amount)}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.status}</td>
-                    <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}><button onClick={()=>setFilesFor({col:'project_id',id:p.id,label:(p.number||'')+'　'+r.name+'　'+(p.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'4px 10px',border:'1px solid '+(fileMap[p.id]?C.blueBorder:C.border),background:fileMap[p.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[p.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap'}}>📎 書類{fileMap[p.id]?' '+fileMap[p.id]:''}</button></td>
+                    <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}><button onClick={()=>setFilesFor({col:'project_id',id:p.id,label:(p.number||'')+'　'+r.name+'　'+(p.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'4px 10px',border:'1px solid '+(fileMap[p.id]?C.blueBorder:C.border),background:fileMap[p.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[p.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap'}}>📎 書類{fileMap[p.id]?' '+fileMap[p.id]:''}</button><span style={{marginLeft:6}}><PjLoadingSheetButton project={{...p,customer_name:p.customer_name||r.name}}/></span></td>
                     <td style={{...td,whiteSpace:'nowrap',background:dp?C.redLight:'#fff'}}><button onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="案件管理でこの案件の編集画面を開きます" style={{padding:'4px 10px',border:'1px solid '+C.navy,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer'}}>開く</button><button onClick={async()=>{if(await deleteProjectSafe({...p,customer_name:p.customer_name||r.name},mWho))setPjs(x=>x.filter(y=>y.id!==p.id));}} title="この案件を削除（重複の片付けなど）" style={{padding:'4px 8px',border:'none',background:'none',fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',marginLeft:2}}>削除</button></td>
                   </tr>);})}
                 </tbody></table>}
