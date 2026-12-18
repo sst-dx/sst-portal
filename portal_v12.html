@@ -4332,7 +4332,7 @@ async function linkQuoteToProject(o){
       const {data:cs}=await supabase.from('customers').select('id,name');
       let c=(cs||[]).find(x=>nz(x.name)===nz(name));
       let newCust=false;
-      if(!c&&ch.regCust){const ci=o.custInfo||{};const extra={};['contact_person','phone','email','address'].forEach(k=>{const v=String(ci[k]||'').trim();if(v)extra[k]=v;});const r=await supabase.from('customers').insert({name,base:'本社',...extra}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
+      if(!c&&ch.regCust){const ci=o.custInfo||{};const extra={};['contact_person','phone','email','address'].forEach(k=>{const v=String(ci[k]||'').trim();if(v)extra[k]=v;});const r=await supabase.from('customers').insert({name,base:'本社',ctype:custTypeGuess(name)||null,...extra}).select('id,name').single();if(!r.error){c=r.data;newCust=true;}}
       const r=await supabase.from('projects').insert({department:ch.dept||o.dept||'テント部',summary:o.subject||o.label||'見積',customer_name:name,customer_id:c?c.id:null,address:String((o.custInfo||{}).address||'').trim()||null,priority:'通常',amount,cost:0,notes:'来客・訪問（見積書から作成）',status:'見積作成済み',number:'PJ-AUTO'}).select('id,number').single();
       if(r.error)return {error:r.error.message};
       pid=r.data.id;number=r.data.number;created=true;
@@ -8081,6 +8081,16 @@ function CustMergeModal({rows,pjs,onClose,onDone}){
     </div>,document.body);
 }
 
+// 顧客の区分
+const CTYPES=['法人','個人','官公庁','学校','団体・その他'];
+const CTYPE_COL={'法人':'#1d4ed8','個人':'#0e7490','官公庁':'#7c3aed','学校':'#b45309','団体・その他':'#475569'};
+function custTypeGuess(n){const s=String(n||'');
+  if(/市役所|町役場|村役場|役場|県庁|省|庁|自衛隊|防衛|警察|消防|基地|憲兵|総合事務局|広域行政組合|港管理組合/.test(s))return '官公庁';
+  if(/学校|小学|中学|高校|高等|大学|幼稚園|保育園|こども園|学園|学院|PTA/.test(s))return '学校';
+  if(/株式会社|有限会社|合同会社|合資会社|\(株\)|（株）|㈱|\(有\)|（有）|㈲|Inc|LLC|商店|工業|建設|産業|設計|ホテル|リゾート|商事|運輸|電気|電設|工務店|鐵工|鉄工|不動産|石油|物流|運送/.test(s))return '法人';
+  if(/協会|委員会|組合|財団|社団|公民館|自治会|NPO|法人|クラブ|連合会|教会|郷友会|青年会/.test(s))return '団体・その他';
+  return '';}
+
 function CustomersPage({user,setPage}){
   const [rows,setRows]=useState([]);
   const [pjs,setPjs]=useState([]);
@@ -8098,12 +8108,14 @@ function CustomersPage({user,setPage}){
   useEffect(()=>{loadFileCounts();},[]);
   const mWho=user?(user.user_metadata?.display_name||user.email||''):'';
   const newMemo=()=>({date:new Date(Date.now()+9*3600000).toISOString().slice(0,10),title:'',staff:'',recv:mWho,body:''});
-  const blank={name:'',kana:'',contact_person:'',phone:'',email:'',fax:'',dep:'',address:'',notes:'',base:'本社',memo:null,pj:null,hq:''};
+  const blank={ctype:'',name:'',kana:'',contact_person:'',phone:'',email:'',fax:'',dep:'',address:'',notes:'',base:'本社',memo:null,pj:null,hq:''};
   const [formErr,setFormErr]=useState('');
   const guessHq=s=>{const v=String(s||'').replace(/[\s　]/g,'');if(!v)return '';return SALES_STAFF.find(n=>n===v||n.indexOf(v)===0||v.indexOf(n)===0)||'';};
   const [f,setF]=useState(blank);
   const simRows=nm=>{const k=simName(nm);const t=String(nm||'').trim();return k?rows.filter(r=>r.id!==editId&&r.name!==t&&simName(r.name)===k):[];};
   const [baseF,setBaseF]=useState('合計');
+  const [typeF,setTypeF]=useState('すべて');
+  const setCtype=async(r,v)=>{const {error}=await supabase.from('customers').update({ctype:v||null}).eq('id',r.id);if(error){alert('区分を保存できませんでした: '+error.message);return;}setRows(p=>p.map(x=>x.id===r.id?{...x,ctype:v||null}:x));};
   const [sortK,setSortK]=useState('last');
   const [sortD,setSortD]=useState('desc');
   const yen=n=>'¥'+(Number(n)||0).toLocaleString();
@@ -8126,7 +8138,7 @@ function CustomersPage({user,setPage}){
     const l=listOf(c);
     return {n:l.length,amt:l.reduce((s,p)=>s+(Number(p.amount)||0),0),list:l};
   };
-  const searched0=rows.filter(r=>(baseF==='合計'||(r.base||'本社')===baseF)&&(!q||[r.name,r.kana,r.contact_person,r.phone,r.address,r.notes].some(v=>(v||'').includes(q))));
+  const searched0=rows.filter(r=>(baseF==='合計'||(r.base||'本社')===baseF)&&(typeF==='すべて'||(typeF==='未設定'?!r.ctype:r.ctype===typeF))&&(!q||[r.name,r.kana,r.contact_person,r.phone,r.address,r.notes].some(v=>(v||'').includes(q))));
   const dmap={};rows.forEach(r=>{const ds=[];listOf(r).forEach(p=>{if(p.inquiry_date)ds.push(String(p.inquiry_date).slice(0,10));});String(r.notes||'').replace(/【伝言メモ】(\d{4}-\d{2}-\d{2})/g,(m,d)=>{ds.push(d);return m;});ds.sort();dmap[r.id]={first:ds[0]||'',last:ds[ds.length-1]||''};});
   const sv=r=>sortK==='last'?dmap[r.id].last:sortK==='first'?dmap[r.id].first:sortK==='name'?String(r.kana||r.name||''):sortK==='n'?statOf(r).n:sortK==='amt'?statOf(r).amt:'';
   const searched=[...searched0].sort((a,b)=>{const x=sv(a),y=sv(b);if(x===y)return 0;if(x==='')return 1;if(y==='')return -1;const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'ja');return sortD==='asc'?c:-c;});
@@ -8143,7 +8155,7 @@ function CustomersPage({user,setPage}){
     load();
   };
   const openNew=()=>{setFormErr('');setF({...blank,memo:newMemo(),base:baseF==='合計'?'本社':baseF});setEditId(null);setShow(true);};
-  const openEdit=r=>{setFormErr('');setF({base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',fax:r.fax||'',dep:'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
+  const openEdit=r=>{setFormErr('');setF({ctype:r.ctype||'',base:r.base||'本社',name:r.name||'',kana:r.kana||'',contact_person:r.contact_person||'',phone:r.phone||'',email:r.email||'',fax:r.fax||'',dep:'',address:r.address||'',notes:r.notes||'',memo:newMemo()});setEditId(r.id);setShow(true);};
   const pjOn=()=>f.pj==null?!!(((f.memo&&f.memo.body)||'').trim()):!!f.pj;
   const hqOf=()=>f.hq||guessHq(f.memo&&f.memo.staff);
   const depOf=()=>f.dep||(/鉄工/.test((f.memo&&f.memo.staff)||'')?'鉄工部':'テント部');
@@ -8158,7 +8170,7 @@ function CustomersPage({user,setPage}){
     if(rows.some(r=>r.name===nm&&r.id!==editId)){alert('同じ名前の顧客がすでに登録されています');return;}
     const simL=simRows(nm);if(simL.length&&!window.confirm('似たお客様がいます：'+simL.slice(0,3).map(r=>r.name).join('、')+'\n同じお客様ではなく、別のお客様として保存しますか？'))return;
     setSaving(true);
-    const base={base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,fax:(f.fax||'').trim()||null,address:f.address.trim()||null,notes:[f.notes.trim(),memoBuild(f.memo)].filter(Boolean).join('\n')||null};
+    const base={ctype:f.ctype||custTypeGuess(nm)||null,base:f.base||'本社',name:nm,kana:f.kana.trim()||null,contact_person:f.contact_person.trim()||null,phone:f.phone.trim()||null,email:f.email.trim()||null,fax:(f.fax||'').trim()||null,address:f.address.trim()||null,notes:[f.notes.trim(),memoBuild(f.memo)].filter(Boolean).join('\n')||null};
     if(editId){
       const old=rows.find(x=>x.id===editId);
       const {data,error}=await supabase.from('customers').update(base).eq('id',editId).select().single();
@@ -8198,6 +8210,10 @@ function CustomersPage({user,setPage}){
       <div style={{display:'flex',gap:6,marginBottom:10}}>
         {['合計','本社','屋宜原'].map(b=>(<button key={b} onClick={()=>setBaseF(b)} style={{padding:'7px 16px',borderRadius:20,fontSize:13,fontWeight:700,cursor:'pointer',border:'1.5px solid '+(baseF===b?C.navy:C.border),background:baseF===b?C.navy:'#fff',color:baseF===b?'#fff':C.textSub}}>{b}</button>))}
       </div>
+      <div style={{display:'flex',gap:6,marginBottom:10,flexWrap:'wrap',alignItems:'center'}}>
+        <span style={{fontSize:12,fontWeight:700,color:C.textSub,marginRight:2}}>区分</span>
+        {['すべて',...CTYPES,'未設定'].map(b=>{const n=b==='すべて'?rows.length:rows.filter(r=>b==='未設定'?!r.ctype:r.ctype===b).length;const on=typeF===b;const col=CTYPE_COL[b]||C.navy;return(<button key={b} onClick={()=>setTypeF(b)} style={{padding:'5px 12px',borderRadius:20,fontSize:12,fontWeight:700,cursor:'pointer',border:'1.5px solid '+(on?col:C.border),background:on?col:'#fff',color:on?'#fff':(b==='未設定'&&n>0?C.red:C.textSub)}}>{b}（{n}）</button>);})}
+      </div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         <button onClick={openNew} style={{padding:'9px 18px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 新規顧客登録</button>
         <button onClick={()=>setMergeOpen(true)} title="同じお客様が2つ以上に分かれて登録されているときに1つにまとめます" style={{padding:'9px 14px',background:'#fff',color:C.navy,border:'1px solid '+C.navy,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>🔗 重複顧客をまとめる{custDupGroups(rows).length?'（候補 '+custDupGroups(rows).length+' 組）':''}</button>
@@ -8219,7 +8235,7 @@ function CustomersPage({user,setPage}){
               const s=statOf(r);
               const isOpen=openId===r.id||(!!q&&searched.length<=3);
               return(<React.Fragment key={r.id}><tr>
-                <td style={{...td,minWidth:200}}><div style={{fontWeight:700,color:C.navy}}>{r.name}{(r.base&&r.base!=='本社')&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:C.textSub,background:C.bg,border:'1px solid '+C.border,borderRadius:8,padding:'1px 6px'}}>{r.base}</span>}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2,maxWidth:320,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{memoPreview(r.notes)}</div>}</td>
+                <td style={{...td,minWidth:200}}><div style={{fontWeight:700,color:C.navy}}>{r.ctype?<span title="区分" style={{marginRight:6,fontSize:10,fontWeight:800,color:'#fff',background:CTYPE_COL[r.ctype]||'#475569',borderRadius:8,padding:'1px 7px',verticalAlign:'1px'}}>{r.ctype}</span>:<select value="" onChange={e=>setCtype(r,e.target.value)} title="区分を選ぶ（すぐ保存されます）" style={{marginRight:6,fontSize:10,fontWeight:700,color:C.red,border:'1px dashed '+C.redBorder,borderRadius:8,padding:'0 2px',background:'#fff',verticalAlign:'1px',cursor:'pointer'}}><option value="">区分？</option>{CTYPES.map(x=><option key={x} value={x}>{x}</option>)}</select>}{r.name}{(r.base&&r.base!=='本社')&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:C.textSub,background:C.bg,border:'1px solid '+C.border,borderRadius:8,padding:'1px 6px'}}>{r.base}</span>}</div>{r.kana&&<div style={{fontSize:11,color:C.textMuted}}>{r.kana}</div>}{r.notes&&<div style={{fontSize:11,color:C.textMuted,marginTop:2,maxWidth:320,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{memoPreview(r.notes)}</div>}</td>
                 <td style={{...td,fontSize:12,lineHeight:1.6}}>{(r.contact_person||r.phone||r.fax)?<div>{r.contact_person&&<span style={{fontWeight:700,marginRight:8}}>{r.contact_person}</span>}{r.phone&&<span style={{whiteSpace:'nowrap'}}>{r.phone}</span>}{r.fax&&<span style={{whiteSpace:'nowrap',marginLeft:8,color:C.textMuted}}>FAX {r.fax}</span>}</div>:<span style={{color:C.textMuted}}>-</span>}{r.email&&<div style={{color:C.textSub,wordBreak:'break-all'}}>{r.email}</div>}{r.address&&<div style={{color:C.textMuted}}>{r.address}</div>}</td>
                 <td style={{...td,whiteSpace:'nowrap'}}>{dmap[r.id].last||'-'}</td>
                 <td style={{...td,textAlign:'right',whiteSpace:'nowrap'}}>{s.n} 件{dupPjIds(s.list).size>0&&<div onClick={()=>setOpenId(r.id)} title="同じ件名か同じ問合せ日の案件があります。押すと案件履歴が開きます" style={{fontSize:11,fontWeight:800,color:C.red,cursor:'pointer'}}>⚠ 重複？</div>}</td>
@@ -8258,6 +8274,7 @@ function CustomersPage({user,setPage}){
             <div style={{fontSize:18,fontWeight:800,color:C.navy,marginBottom:16}}>{editId?'顧客編集':'新規顧客登録'}</div>
             <div style={{display:'grid',gap:12}}>
               <div><label style={lbl}>拠点</label><select style={inp} value={f.base||'本社'} onChange={e=>setF({...f,base:e.target.value})}><option>本社</option><option>屋宜原</option></select></div>
+              <div><label style={lbl}>区分</label><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{CTYPES.map(x=>{const g=!f.ctype&&custTypeGuess(f.name)===x;const on=f.ctype===x;const col=CTYPE_COL[x];return(<button key={x} type="button" onClick={()=>setF({...f,ctype:on?'':x})} style={{padding:'7px 12px',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit',border:'1.5px '+(g?'dashed ':'solid ')+(on||g?col:C.border),background:on?col:'#fff',color:on?'#fff':(g?col:C.textSub)}}>{x}</button>);})}</div>{!f.ctype&&custTypeGuess(f.name)&&<div style={{fontSize:11,color:C.textMuted,marginTop:3}}>選ばずに保存すると、名前から「{custTypeGuess(f.name)}」になります。</div>}</div>
               <div><label style={lbl}>顧客名 *</label><input style={inp} value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder="例：株式会社〇〇"/>{simRows(f.name).length>0&&<div style={{marginTop:6,padding:'8px 10px',background:'#fffbeb',border:'1px solid #fcd34d',borderRadius:8,fontSize:12,color:'#92400e'}}><b>似たお客様がいます：</b>{simRows(f.name).slice(0,3).map(r=><button key={r.id} type="button" onClick={()=>{const m=f.memo;openEdit(r);setF(x=>({...x,memo:m}));}} style={{marginLeft:6,marginTop:2,padding:'3px 10px',borderRadius:6,border:'1px solid #f59e0b',background:'#fff',color:'#92400e',fontWeight:700,cursor:'pointer',fontFamily:'inherit',fontSize:12}}>{r.name+' を開く'}</button>)}<div style={{fontSize:11,marginTop:4}}>同じお客様ならボタンで既存の顧客を開いて追記できます（入力中の伝言メモは引き継ぎます）。</div></div>}</div>
               <div><label style={lbl}>ふりがな</label><input style={inp} value={f.kana} onChange={e=>setF({...f,kana:e.target.value})}/></div>
               <div><label style={lbl}>担当者名</label><input style={inp} value={f.contact_person} onChange={e=>setF({...f,contact_person:e.target.value})} placeholder="例：前田様"/></div>
