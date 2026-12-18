@@ -2481,7 +2481,7 @@ function DashProgress({pj,setPage,user,mode}){
   const [sales,setSales]=useState([]);
   const [tgAll,setTgAll]=useState([]);
   const [qdocs,setQdocs]=useState([]);
-  useEffect(()=>{supabase.from('documents').select('project_id,created_at').not('project_id','is',null).then(({data})=>{if(data)setQdocs(data);});},[]);
+  useEffect(()=>{supabase.from('documents').select('project_id,created_at').is('deleted_at',null).not('project_id','is',null).then(({data})=>{if(data)setQdocs(data);});},[]);
   useEffect(()=>{supabase.from('sales').select('sale_date,amount,department').then(({data})=>{if(data)setSales(data);});supabase.from('monthly_targets').select('month,target_amount').then(({data})=>{if(data)setTgAll(data);});},[]);
   const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
   const who=user?(user.user_metadata?.display_name||user.email||''):'';
@@ -4780,15 +4780,15 @@ function FabricPage(){
   );
 }
 
-function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,billNote}){
+function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,billNote,docTitle,dateLabel,amountLabel}){
   const fmtD=(d)=>{if(!d)return '';const[y,m,dd]=d.split('-');return y+'/'+m+'/'+dd;};
   const S={bd:'1px solid #888'};
   return(
     <div style={{fontFamily:"'Noto Sans JP','Hiragino Kaku Gothic ProN',sans-serif",color:'#000',fontSize:13,minHeight:'277mm',display:'flex',flexDirection:'column'}}>
       <div style={{display:'flex',alignItems:'flex-start',marginBottom:10,gap:12}}>
         <div style={{flex:1}}>
-          <div style={{fontSize:30,fontWeight:900,letterSpacing:'0.28em',marginBottom:10}}>御見積書</div>
-          {[['見積日',fmtD(quoteDate)],['件　名',subject],['宛　名',addressee]].map(([k,v])=>(
+          <div style={{fontSize:30,fontWeight:900,letterSpacing:'0.28em',marginBottom:10}}>{docTitle||'御見積書'}</div>
+          {[[dateLabel||'見積日',fmtD(quoteDate)],['件　名',subject],['宛　名',addressee]].map(([k,v])=>(
             <div key={k} style={{display:'flex',gap:8,alignItems:'flex-end',marginBottom:5,borderBottom:'1px solid #000',paddingBottom:3}}>
               <span style={{fontWeight:900,fontSize:12,whiteSpace:'nowrap',minWidth:50}}>{k}：</span>
               <span style={{fontWeight:600,fontSize:13}}>{v||''}</span>
@@ -4806,7 +4806,7 @@ function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,
       <div style={{flex:1,display:'flex',flexDirection:'column'}}>
 
       <div style={{border:'2px solid #000',marginBottom:8}}>
-        <div style={{background:'#e8eaf0',borderBottom:'1px solid #000',textAlign:'center',padding:'4px 0',fontSize:14,fontWeight:900,letterSpacing:'0.15em'}}>お見積金額</div>
+        <div style={{background:'#e8eaf0',borderBottom:'1px solid #000',textAlign:'center',padding:'4px 0',fontSize:14,fontWeight:900,letterSpacing:'0.15em'}}>{amountLabel||'お見積金額'}</div>
         <div style={{textAlign:'center',padding:'6px 0 2px'}}>
           <span style={{fontSize:13,fontWeight:700,verticalAlign:'middle'}}>税込</span>
           <span style={{fontSize:30,fontWeight:900,verticalAlign:'middle',letterSpacing:'0.01em',marginLeft:4}}>{total.toLocaleString()}</span>
@@ -6270,7 +6270,7 @@ function ProjectQuoteMailButton({project}){
   const [busy,setBusy]=useState(false);
   const go=async e=>{
     e.stopPropagation();setBusy(true);
-    const {data}=await supabase.from('documents').select('id,created_at,customer_name,project_name,pdf_url,project_id').eq('project_id',project.id).order('created_at',{ascending:false});
+    const {data}=await supabase.from('documents').select('id,created_at,customer_name,project_name,pdf_url,project_id').is('deleted_at',null).eq('project_id',project.id).order('created_at',{ascending:false});
     setBusy(false);
     const list=data||[];
     const d=(project.main_doc_id&&list.find(x=>x.id===project.main_doc_id))||list[0];
@@ -6283,13 +6283,136 @@ function ProjectQuoteMailButton({project}){
   </>);
 }
 
-function DocDetailModal({doc, onClose, onSaved, onEdit}){
+// ===== 見積書から請求書を作る／請求書を直す =====
+function docToInvoiceLines(doc){
+  const num=v=>{const s0=String(v==null?'':v).replace(/[^\d.\-]/g,'');if(!s0)return NaN;const n=Number(s0);return isFinite(n)?n:NaN;};
+  const snap=doc.snapshot||{};
+  if(Array.isArray(snap.invLines)&&snap.invLines.length)return snap.invLines.map(l=>({...l,id:'il_'+Math.random().toString(36).slice(2)}));
+  const its=Array.isArray(doc.items)?doc.items:[];
+  const L=[];
+  its.forEach(it=>{
+    const name=String(it.item||it.name||it.label||'').trim();
+    let qty=num(it.qty);if(!isFinite(qty)||qty<=0)qty=1;
+    let price=num(it.price!=null?it.price:(it.unit_price!=null?it.unit_price:it.unit));
+    if(!isFinite(price)&&it.amount!=null){const am=num(it.amount);if(isFinite(am))price=am/qty;}
+    const unitW=String(it.qty||'').replace(/[\d.\s,]/g,'')||'式';
+    if(name&&isFinite(price))L.push({name,detail:String(it.detail||it.spec||''),qty:String(qty),unit:unitW,price:String(Math.round(price))});
+  });
+  const sub=Math.round((Number(doc.total_amount)||0)/1.1);
+  const sumL=L.reduce((s,l)=>s+Number(l.qty)*Number(l.price),0);
+  let out=L;
+  if(!L.length)out=[{name:(doc.project_name||'工事・製作')+'',detail:'御見積書（'+(doc.date_str||String(doc.created_at||'').slice(0,10))+'）のとおり',qty:'1',unit:'式',price:String(sub)}];
+  else if(Math.abs(sumL-sub)>=1)out=[...L,{name:'お値引き・調整',detail:'',qty:'1',unit:'式',price:String(sub-sumL)}];
+  return out.map(l=>({...l,id:'il_'+Math.random().toString(36).slice(2)}));
+}
+function InvoiceFromDocModal({doc,editInvoice,onClose,onDone}){
+  const todayJ=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+  const snap=doc.snapshot||{};
+  const [date,setDate]=useState(editInvoice?(doc.date_str||todayJ):todayJ);
+  const [cust,setCust]=useState(doc.customer_name||'');
+  const [hon,setHon]=useState(snap.honorific||doc.customer_honorific||'御中');
+  const [subj,setSubj]=useState(doc.project_name||'');
+  const [lines,setLines]=useState(()=>docToInvoiceLines(doc));
+  const [note,setNote]=useState(editInvoice?(doc.note||''):'');
+  const [showPdf,setShowPdf]=useState(false);
+  const [msg,setMsg]=useState('');
+  const num=v=>{const n=Number(String(v||'').replace(/[^\d.\-]/g,''));return isFinite(n)?n:0;};
+  const amt=l=>Math.round(num(l.qty)*num(l.price));
+  const subTotal=lines.reduce((s,l)=>s+amt(l),0);
+  const tax=Math.round(subTotal*0.1);
+  const total=subTotal+tax;
+  const upd=(id,k,v)=>setLines(p=>p.map(l=>l.id===id?{...l,[k]:v}:l));
+  const mv=(ix,d)=>setLines(p=>{const a=[...p];const j=ix+d;if(j<0||j>=a.length)return p;[a[ix],a[j]]=[a[j],a[ix]];return a;});
+  const pdfLines=lines.filter(l=>String(l.name||'').trim()).map(l=>({item:l.name.trim(),detail:l.detail||'',qty:num(l.qty)+(l.unit||''),unit:'¥'+num(l.price).toLocaleString(),amount:(amt(l)<0?'':'¥')+amt(l).toLocaleString()+(amt(l)<0?'円':''),minus:amt(l)<0}));
+  const inp={width:'100%',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:7,fontSize:13,boxSizing:'border-box',fontFamily:'inherit'};
+  const lbl={fontSize:11,fontWeight:700,color:C.textSub,marginBottom:3,display:'block'};
+  const issue=async(pdfBlob)=>{
+    const {data:{user:u}}=await supabase.auth.getUser();
+    const who=u?.user_metadata?.display_name||u?.email||'不明';
+    const payload={customer_name:cust,customer_honorific:hon,project_name:subj,total_amount:total,date_str:date,items:pdfLines,note,snapshot:{honorific:hon,invLines:lines.map(({id,...r})=>r),fromDocId:editInvoice?(snap.fromDocId||null):doc.id}};
+    let id=editInvoice?doc.id:null;
+    if(editInvoice){
+      const {error}=await supabase.from('documents').update(payload).eq('id',doc.id);
+      if(error){alert('保存エラー: '+error.message);return false;}
+      writeDocLog({docId:doc.id,action:'請求書を修正',label:(cust+' '+subj).trim(),changes:diffFields([['請求日',doc.date_str,date],['宛名',doc.customer_name,cust],['件名',doc.project_name,subj],['合計',doc.total_amount,total],['備考',doc.note,note]]).concat(['内容を修正'])});
+    }else{
+      const {data:ins,error}=await supabase.from('documents').insert({doc_type:'invoice',created_by:u?.id||null,created_by_name:who,project_id:doc.project_id||null,...payload}).select('id').single();
+      if(error){alert('保存エラー: '+error.message);return false;}
+      id=ins.id;
+      writeDocLog({docId:doc.id,newDocId:id,action:'見積から請求書を作成',label:(cust+' '+subj).trim(),changes:['請求日 '+date+'　合計 ¥'+total.toLocaleString()]});
+      if(doc.project_id){try{await supabase.from('project_logs').insert({project_id:doc.project_id,actor:who,action:'請求書を発行',detail:'見積書から作成　¥'+total.toLocaleString()+'（請求日 '+date+'）'});}catch(e){}}
+    }
+    if(pdfBlob&&id){const fn=id+'.pdf';const {error:ue}=await supabase.storage.from('documents').upload(fn,pdfBlob,{contentType:'application/pdf',upsert:true});if(!ue){const {data:ud}=supabase.storage.from('documents').getPublicUrl(fn);await supabase.from('documents').update({pdf_url:ud?.publicUrl}).eq('id',id);}}
+    setMsg(editInvoice?'✓ 請求書を直しました':'✓ 請求書を発行して、発行履歴に保存しました');
+    if(onDone)onDone();
+    return true;
+  };
+  if(showPdf)return(
+    <PrintModal pdfName={cust} pdfPid={doc.project_id} docType="invoice" onClose={()=>setShowPdf(false)} onIssue={issue}>
+      <FreePrintContent docTitle="御請求書" dateLabel="請求日" amountLabel="ご請求金額" quoteDate={date} subject={subj} addressee={withHonorific(cust,hon)} lines={pdfLines} subTotal={subTotal} tax={tax} total={total} billNote={note}/>
+    </PrintModal>);
+  return ReactDOM.createPortal(
+    <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:9500,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'30px 12px',overflowY:'auto'}}>
+      <div style={{background:'#fff',borderRadius:12,padding:'18px 20px',width:'100%',maxWidth:820,boxShadow:'0 10px 40px rgba(0,0,0,.2)'}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}>
+          <div style={{fontSize:18,fontWeight:800,color:C.navy}}>{editInvoice?'請求書を直す':'見積書から請求書を作る'}</div>
+          <button onClick={onClose} style={{marginLeft:'auto',width:34,height:34,borderRadius:8,border:'1px solid '+C.border,background:'#fff',color:C.textSub,fontSize:16,cursor:'pointer'}}>✕</button>
+        </div>
+        <div style={{fontSize:12,color:C.textSub,marginBottom:12}}>{editInvoice?'日付や内容を直して、もう一度発行すると、この請求書が上書きされます。':'見積書の内容を写しました。請求日・宛名・明細は自由に直せます。「PDFを確認して発行」で請求書として発行履歴に残ります。'}</div>
+        {msg&&<div style={{fontSize:13,fontWeight:700,color:C.green,marginBottom:10}}>{msg}</div>}
+        <div style={{display:'grid',gridTemplateColumns:'160px 1fr 110px',gap:10,marginBottom:10}}>
+          <div><label style={lbl}>請求日（作成日）</label><input type="date" style={inp} value={date} onChange={e=>setDate(e.target.value)}/></div>
+          <div><label style={lbl}>宛名</label><input style={inp} value={cust} onChange={e=>setCust(e.target.value)}/></div>
+          <div><label style={lbl}>敬称</label><select style={inp} value={hon} onChange={e=>setHon(e.target.value)}><option>御中</option><option>様</option><option value="">（なし）</option></select></div>
+        </div>
+        <div style={{marginBottom:10}}><label style={lbl}>件名</label><input style={inp} value={subj} onChange={e=>setSubj(e.target.value)}/></div>
+        <label style={lbl}>明細</label>
+        {lines.map((l,ix)=>(
+          <div key={l.id} style={{display:'flex',gap:6,alignItems:'center',marginBottom:6}}>
+            <div style={{display:'flex',flexDirection:'column',gap:2}}>{[[-1,'▲'],[1,'▼']].map(([d,ic])=>{const off=ix+d<0||ix+d>=lines.length;return <button key={d} type="button" disabled={off} onClick={()=>mv(ix,d)} style={{width:22,height:15,lineHeight:'13px',padding:0,fontSize:9,border:'1px solid '+C.border,borderRadius:4,background:off?'#f1f5f9':'#fff',color:off?'#cbd5e1':C.navy,cursor:off?'default':'pointer'}}>{ic}</button>;})}</div>
+            <input style={{...inp,flex:'0 0 170px'}} value={l.name} onChange={e=>upd(l.id,'name',e.target.value)} placeholder="項目"/>
+            <input style={{...inp,flex:1}} value={l.detail} onChange={e=>upd(l.id,'detail',e.target.value)} placeholder="内容"/>
+            <input style={{...inp,width:58,textAlign:'right'}} value={l.qty} onChange={e=>upd(l.id,'qty',e.target.value)}/>
+            <input style={{...inp,width:46}} value={l.unit} onChange={e=>upd(l.id,'unit',e.target.value)}/>
+            <input style={{...inp,width:100,textAlign:'right'}} value={l.price} onChange={e=>upd(l.id,'price',e.target.value)} placeholder="単価"/>
+            <div style={{width:96,textAlign:'right',fontSize:13,fontWeight:700,color:amt(l)<0?C.red:C.navy}}>¥{amt(l).toLocaleString()}</div>
+            <button onClick={()=>setLines(p=>p.length>1?p.filter(x=>x.id!==l.id):p)} style={{background:'none',border:'none',color:C.red,fontSize:18,cursor:'pointer',padding:'0 4px'}}>×</button>
+          </div>))}
+        <button onClick={()=>setLines(p=>[...p,{id:'il_'+Date.now(),name:'',detail:'',qty:'1',unit:'式',price:''}])} style={{padding:'6px 12px',border:'1px dashed '+C.border,background:'#fff',borderRadius:7,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer',marginBottom:10}}>＋ 行を追加</button>
+        <div style={{textAlign:'right',fontSize:13,color:C.textSub,marginBottom:10}}>小計 ¥{subTotal.toLocaleString()}　消費税 ¥{tax.toLocaleString()}　<b style={{fontSize:16,color:C.navy}}>合計 ¥{total.toLocaleString()}</b>{Number(doc.total_amount)&&!editInvoice&&Math.round(Number(doc.total_amount))!==total?<span style={{marginLeft:8,fontSize:11,color:C.amber}}>（見積 ¥{Math.round(Number(doc.total_amount)).toLocaleString()} と違います）</span>:null}</div>
+        <div style={{marginBottom:12}}><label style={lbl}>備考（お支払期限・お振込先など）</label><textarea rows={3} style={{...inp,resize:'vertical'}} value={note} onChange={e=>setNote(e.target.value)} placeholder="例）お支払期限：2027年1月末日　お振込先：○○銀行 ○○支店 普通 1234567"/></div>
+        <div style={{display:'flex',gap:10,justifyContent:'flex-end'}}>
+          <button onClick={onClose} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:13,cursor:'pointer',color:C.textSub}}>閉じる</button>
+          <button onClick={()=>setShowPdf(true)} disabled={!String(cust).trim()} style={{padding:'9px 20px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:13,fontWeight:800,cursor:'pointer',opacity:String(cust).trim()?1:.4}}>PDFを確認して発行 ›</button>
+        </div>
+      </div>
+    </div>,document.body);
+}
+
+function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
   const [editCustomer, setEditCustomer] = useState(doc.customer_name||'');
   const [editProject, setEditProject] = useState(doc.project_name||'');
   const [editNote, setEditNote] = useState(doc.note||'');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showPdfView, setShowPdfView] = useState(false);
+  const [invMode, setInvMode] = useState(null);
+  const delDoc=async()=>{
+    const lbl0=(doc.customer_name||'')+' '+(doc.project_name||'');
+    if(!window.confirm('この書類を発行履歴から削除します。\n\n'+lbl0.trim()+'　¥'+Number(doc.total_amount||0).toLocaleString()+'\n\n「削除したもの」からいつでも元に戻せます。よろしいですか？'))return;
+    const {data:{user:u}}=await supabase.auth.getUser();
+    const who=u?.user_metadata?.display_name||u?.email||'';
+    const {error}=await supabase.from('documents').update({deleted_at:new Date().toISOString(),deleted_by:who}).eq('id',doc.id);
+    if(error){alert('削除できませんでした: '+error.message);return;}
+    writeDocLog({docId:doc.id,action:'削除',label:lbl0.trim(),changes:['発行履歴から削除']});
+    if(onChanged)onChanged();onClose();
+  };
+  const undelDoc=async()=>{
+    const {error}=await supabase.from('documents').update({deleted_at:null,deleted_by:null}).eq('id',doc.id);
+    if(error){alert('元に戻せませんでした: '+error.message);return;}
+    writeDocLog({docId:doc.id,action:'元に戻す',label:((doc.customer_name||'')+' '+(doc.project_name||'')).trim(),changes:['削除を取り消し']});
+    if(onChanged)onChanged();onClose();
+  };
 
   const fmtDate=(iso)=>{
     if(!iso) return '—';
@@ -6356,6 +6479,11 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
       <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)}>
         <FreePrintContent quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'','御中')} lines={doc.items} subTotal={subT} tax={tot-subT} total={tot} billNote={doc.note||''}/>
       </PrintModal>);})()}
+    {invMode && <InvoiceFromDocModal doc={doc} editInvoice={invMode==='edit'} onClose={()=>setInvMode(null)} onDone={()=>{if(onChanged)onChanged();}}/>}
+    {showPdfView && doc.doc_type==='invoice' && Array.isArray(doc.items) && (()=>{const tot=Math.round(Number(doc.total_amount)||0);const subT=Math.round(tot/1.1);return(
+      <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} docType="invoice" onClose={()=>setShowPdfView(false)}>
+        <FreePrintContent docTitle="御請求書" dateLabel="請求日" amountLabel="ご請求金額" quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'',(doc.snapshot&&doc.snapshot.honorific!=null)?doc.snapshot.honorific:'御中')} lines={doc.items} subTotal={subT} tax={tot-subT} total={tot} billNote={doc.note||''}/>
+      </PrintModal>);})()}
     {showPdfView && isLease && (
       <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
         <LeasePrintContent data={{
@@ -6385,12 +6513,12 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
         }}/>
       </PrintModal>
     )}
-    {!showPdfView && <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.45)',zIndex:9000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+    {!showPdfView && !invMode && <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.45)',zIndex:9000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
       <div style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:640,maxHeight:'90vh',display:'flex',flexDirection:'column',boxShadow:'0 20px 60px rgba(0,0,0,0.25)'}}>
         {/* ヘッダー */}
         <div style={{padding:'16px 20px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',gap:10,flexShrink:0}}>
           <span style={{display:'inline-block',padding:'3px 12px',borderRadius:5,fontSize:12,fontWeight:700,background:typeBg,color:typeColor}}>{typeLabel}</span>
-          <span style={{fontSize:13,color:'var(--text-sub)',marginLeft:4}}>{fmtDate(doc.created_at)}</span>
+          <span style={{fontSize:13,color:'var(--text-sub)',marginLeft:4}}>{fmtDate(doc.created_at)}</span>{doc.deleted_at&&<span style={{fontSize:11,fontWeight:800,color:'#fff',background:C.red,borderRadius:5,padding:'2px 8px'}}>削除済み{doc.deleted_by?'（'+doc.deleted_by+'）':''}</span>}
           <span style={{fontSize:12,color:'var(--text-muted)',marginLeft:'auto'}}>担当: {doc.created_by_name||'—'}</span>
           <button onClick={onClose} style={{background:'none',border:'none',fontSize:20,cursor:'pointer',color:'var(--text-muted)',lineHeight:1,marginLeft:8}}>✕</button>
         </div>
@@ -6437,7 +6565,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
                   <tbody>
                     {items.map((it,i)=>(
                       <tr key={i} style={{borderTop:'1px solid var(--border-light)'}}>
-                        <td style={{padding:'7px 12px',fontSize:12,fontWeight:600}}>{it.name||it.label||'—'}</td>
+                        <td style={{padding:'7px 12px',fontSize:12,fontWeight:600}}>{it.name||it.item||it.label||'—'}</td>
                         <td style={{padding:'7px 12px',fontSize:11,color:'var(--text-sub)'}}>{it.spec||it.cat||'—'}</td>
                         <td style={{padding:'7px 12px',fontSize:12}}>{it.qty||1}</td>
                       </tr>
@@ -6490,6 +6618,15 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
               📄 PDF開く
             </a>
           )}
+          {doc.doc_type==='invoice'&&Array.isArray(doc.items)&&doc.items.length>0&&(
+            <button onClick={()=>setShowPdfView(true)} style={{padding:'8px 20px',border:'1.5px solid #92400e',borderRadius:7,background:'#fef3e2',color:'#92400e',fontSize:13,fontWeight:700,cursor:'pointer'}}>🖨️ PDFを見る</button>
+          )}
+          {!doc.deleted_at&&!['invoice','lease_invoice'].includes(doc.doc_type)&&(
+            <button onClick={()=>setInvMode('new')} style={{padding:'8px 16px',border:'1.5px solid #92400e',borderRadius:7,background:'#fff',color:'#92400e',fontSize:13,fontWeight:700,cursor:'pointer'}}>🧾 この見積から請求書を作る</button>
+          )}
+          {!doc.deleted_at&&doc.doc_type==='invoice'&&doc.snapshot&&Array.isArray(doc.snapshot.invLines)&&(
+            <button onClick={()=>setInvMode('edit')} style={{padding:'8px 16px',border:'1.5px solid #92400e',borderRadius:7,background:'#fff',color:'#92400e',fontSize:13,fontWeight:700,cursor:'pointer'}}>✏️ 日付・内容を直す</button>
+          )}
           {!['invoice','lease_invoice'].includes(doc.doc_type)&&<QuoteMailButton doc={doc}/>}
           {onEdit&&['estimate','invoice','lease_estimate','lease_invoice'].includes(doc.doc_type)&&(
             <button onClick={()=>{onClose();onEdit(doc);}}
@@ -6497,6 +6634,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit}){
               ✏️ 編集する
             </button>
           )}
+          {doc.deleted_at?<button onClick={undelDoc} style={{padding:'8px 14px',border:'1.5px solid '+C.green,borderRadius:7,background:'#fff',color:C.green,fontSize:13,fontWeight:700,cursor:'pointer'}}>↩ 元に戻す</button>:<button onClick={delDoc} title="二重に発行したものなどを発行履歴から外します（あとで元に戻せます）" style={{padding:'8px 12px',border:'none',borderRadius:7,background:'none',color:C.red,fontSize:13,fontWeight:700,cursor:'pointer'}}>🗑 削除</button>}
           <button onClick={handleSave} disabled={saving}
             style={{padding:'8px 24px',border:'none',borderRadius:7,background:saved?'var(--green)':C.navy,color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',marginLeft:'auto',transition:'background 0.2s'}}>
             {saving?'保存中…':saved?'✓ 保存しました':'変更を保存'}
@@ -6558,19 +6696,21 @@ function HistoryPage({onEditDoc}){
   const [selectedDoc,setSelectedDoc]=useState(null);
   const [sheets,setSheets]=useState([]);
   const [viewSheet,setViewSheet]=useState(null);
+  const [showDel,setShowDel]=useState(false);
 
   const loadDocs = async()=>{
     setLoading(true);
     const {data,error} = await supabase
       .from('documents')
       .select('*')
+      [showDel?'not':'is']('deleted_at',...(showDel?['is',null]:[null]))
       .order('created_at',{ascending:false})
       .limit(200);
     if(!error) setDocs(data||[]);
     setLoading(false);
   };
 
-  useEffect(()=>{ loadDocs(); },[]);
+  useEffect(()=>{ loadDocs(); },[showDel]);
   useEffect(()=>{ (async()=>{ const {data,error}=await supabase.from('loading_sheets').select('*').order('created_at',{ascending:false}).limit(200); if(!error) setSheets(data||[]); })(); },[]);
 
   const ESTIMATE_TYPES=['estimate','fabric_estimate','awning_estimate','pawlo_estimate','free_estimate','curtain_estimate','lease_estimate','iron_estimate'];
@@ -6610,14 +6750,14 @@ function HistoryPage({onEditDoc}){
     <div style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
       {showLogs&&<DocLogModal onClose={()=>setShowLogs(false)}/>}
       {viewSheet&&(()=>{const p=viewSheet.payload||{};return <LoadingSheetModal viewOnly onClose={()=>setViewSheet(null)} cart={p.cart||[]} customerName={p.customerName} customerHonorific={p.customerHonorific} projectName={p.projectName} dateStr={p.dateStr} setupDateFrom={p.setupDateFrom} setupDateTo={p.setupDateTo} eventDateFrom={p.eventDateFrom} eventDateTo={p.eventDateTo} teardownDateFrom={p.teardownDateFrom} teardownDateTo={p.teardownDateTo} setupUndef={p.setupUndef} eventUndef={p.eventUndef} teardownUndef={p.teardownUndef} initialNote={p.freeNote}/>;})()}
-      {selectedDoc&&<DocDetailModal doc={selectedDoc} onClose={()=>setSelectedDoc(null)} onSaved={(u)=>{handleSaved(u);setSelectedDoc(u);}} onEdit={onEditDoc}/>}
+      {selectedDoc&&<DocDetailModal doc={selectedDoc} onClose={()=>setSelectedDoc(null)} onSaved={(u)=>{handleSaved(u);setSelectedDoc(u);}} onEdit={onEditDoc} onChanged={loadDocs}/>}
 
       <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 発行履歴</div>
       <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20}}>
         <div style={{width:38,height:38,background:`linear-gradient(135deg,${C.navy},${C.blue})`,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>📋</div>
         <div>
           <h1 style={{fontSize:20,fontWeight:900,color:C.navy}}>発行履歴</h1>
-          <p style={{fontSize:12,color:'var(--text-sub)'}}>見積書・請求書の発行記録一覧 — 行をクリックで詳細・編集</p>
+          <p style={{fontSize:12,color:'var(--text-sub)'}}>{showDel?'削除した書類の一覧 — 行をクリックして「元に戻す」ができます':'見積書・請求書の発行記録一覧 — 行をクリックで詳細・編集・削除、見積書からは請求書も作れます'}</p>
         </div>
       </div>
 
@@ -6630,7 +6770,8 @@ function HistoryPage({onEditDoc}){
             color:filter===val?'#fff':'var(--text-sub)',
           }}>{label}</button>
         ))}
-        <button onClick={()=>setShowLogs(true)} style={{marginLeft:'auto',padding:'6px 16px',borderRadius:20,border:'1.5px solid '+C.navy,background:'#fff',color:C.navy,fontSize:12,fontWeight:700,cursor:'pointer'}}>📝 変更ログ</button>
+        <button onClick={()=>{setShowDel(v=>!v);if(filter==='sheet')setFilter('all');}} style={{marginLeft:'auto',padding:'6px 14px',borderRadius:20,border:'1.5px solid '+(showDel?C.red:C.border),background:showDel?C.red:'#fff',color:showDel?'#fff':C.textSub,fontSize:12,fontWeight:700,cursor:'pointer'}}>{showDel?'← 発行履歴に戻る':'🗑 削除したもの'}</button>
+        <button onClick={()=>setShowLogs(true)} style={{padding:'6px 16px',borderRadius:20,border:'1.5px solid '+C.navy,background:'#fff',color:C.navy,fontSize:12,fontWeight:700,cursor:'pointer'}}>📝 変更ログ</button>
         <span style={{fontSize:12,color:C.textSub,alignSelf:'center'}}>{filter==='sheet'?sheets.length:filtered.length}件</span>
       </div>
 
@@ -7247,12 +7388,12 @@ function QuotesModal({project,user,onClose,onChange}){
   const [msg,setMsg]=useState('');
   const sel='id,created_at,doc_type,customer_name,project_name,total_amount,date_str,created_by_name,pdf_url,project_id';
   const loadLinked=async()=>{
-    const {data,error}=await supabase.from('documents').select(sel).eq('project_id',project.id).order('created_at',{ascending:false});
+    const {data,error}=await supabase.from('documents').select(sel).is('deleted_at',null).eq('project_id',project.id).order('created_at',{ascending:false});
     if(error){setMsg('読み込みエラー: '+error.message);return [];}
     setLinked(data||[]);return data||[];
   };
   const loadCands=async()=>{
-    const {data}=await supabase.from('documents').select(sel).in('doc_type',EST).is('project_id',null).order('created_at',{ascending:false}).limit(300);
+    const {data}=await supabase.from('documents').select(sel).is('deleted_at',null).in('doc_type',EST).is('project_id',null).order('created_at',{ascending:false}).limit(300);
     setCands(data||[]);
   };
   useEffect(()=>{(async()=>{await loadLinked();await loadCands();setLoading(false);})();},[project.id]);
@@ -7353,7 +7494,7 @@ function printPjSheet(r,by){
     let cu=null,logs=[],docs=[];
     try{if(r.customer_id){const x=await supabase.from('customers').select('*').eq('id',r.customer_id).maybeSingle();cu=x.data||null;}}catch(e){}
     try{const x=await supabase.from('project_logs').select('action,detail,actor,created_at').eq('project_id',r.id).order('created_at',{ascending:true}).limit(300);logs=x.data||[];}catch(e){}
-    try{const x=await supabase.from('documents').select('*').eq('project_id',r.id).order('created_at',{ascending:false}).limit(3);docs=x.data||[];}catch(e){}
+    try{const x=await supabase.from('documents').select('*').is('deleted_at',null).eq('project_id',r.id).order('created_at',{ascending:false}).limit(3);docs=x.data||[];}catch(e){}
     const reg=logs.find(l=>['問い合わせを登録','内部制作を登録','見積書から案件を作成'].includes(l.action));
     const hist=logs.filter(l=>['ステータス変更','受注','キャンセル','ステータス変更（自動）'].includes(l.action)).slice(-5);
     const isIn=r.sales_type==='内部';
@@ -7454,7 +7595,7 @@ function ProjectsPage({user}){
   useEffect(()=>{loadFileCounts();},[]);
   const [quotesFor,setQuotesFor]=useState(null);
   const [quoteMap,setQuoteMap]=useState({});
-  const loadQuoteCounts=()=>{supabase.from('documents').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setQuoteMap(m);});};
+  const loadQuoteCounts=()=>{supabase.from('documents').select('project_id').is('deleted_at',null).not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setQuoteMap(m);});};
   useEffect(()=>{loadQuoteCounts();},[]);
   const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
   const [manualAmt,setManualAmt]=useState(false);const [logAll,setLogAll]=useState(false);const [showPri,setShowPri]=useState(false);
