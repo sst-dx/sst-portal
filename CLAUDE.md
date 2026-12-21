@@ -9,7 +9,7 @@
 - 使うのは主にPC。実案件で料金をもらって運用中なので、壊さないこと。
 
 ## 現状
-最終更新：2026-12-18（作業が一区切りつくたびにこの欄を更新し、commit・push する。キー・トークン・URLの秘密の部分は書かない）
+最終更新：2026-12-21（作業が一区切りつくたびにこの欄を更新し、commit・push する。キー・トークン・URLの秘密の部分は書かない）
 
 ### できたこと
 - 「顧客管理」「案件管理」の「フェーズ2で開発予定」表示を削除。公開済み。
@@ -21,6 +21,7 @@
 - LINE通知の「受付」に登録した人の表示名を出す修正。
 - リース見積の修正（2026-12-18 公開）：編集で値引き・端数処理が戻る／発行履歴のPDFの税1円ずれ（税込合計から税抜を逆算）／同じ名前の手入力品を別行で扱う／数量の小数（全角可）／品目ごとの備考（items[].memo）。
 - 積み込み指示書を案件から出す（2026-12-18 公開）：顧客管理の案件履歴・案件編集に「🔆 積み込み指示書」ボタン。その案件に紐づく最新のリース見積から作る。案件は loading_sheets.payload.projectId に保存（列は追加なし）、経過ログに「積み込み指示書を発行」。
+- 石川さんの改修メモ（2026-12-21 公開）：リース見積の物品リストで数を打ち込み・▼で選べる（カートにも▼）／設営・撤去費の既定を「別の項目（末尾に一式）」に、書き方3択を左の設定に、右のプレビューにも反映、発行時に documents.snapshot.setupDisplayMode を保存（記録のない古い見積は「込み」で表示）／案件編集に「更新したことを社内LINEで知らせる」（外すと更新リクエストに x-sst-notify: off、経過ログ「更新（LINE通知なし）」）／案件の更新通知に「担当：○○」。
 - 段階5 カレンダーから訪問予定を取り込む：未着手。
 - ログイン後の画面での動作確認（段階1〜4）：本人の確認待ち。
 
@@ -44,6 +45,8 @@
 - migration 20261214000003：projects にキャンセル理由の列。ステータスに「見積作成済み」「受注」。旧「見積作成中」13件→「対応中」（経過ログ13件）。
 - Edge Function notify-new-project：受付者名の引き方を変更（Verify JWT は ON のまま）。
 - トリガー：変更なし（trg_project_number、trg_notify_new_project）。
+- 2026-12-21（別のチャットで作成、ここに記録）：案件の更新通知。trg_notify_project_edit（文単位）→ project_edit_notices → Edge Function notify-project-edit → LINE（LINE_GROUP_ID があればグループ宛て）。ソースは supabase/functions/notify-project-edit。
+- migration 20261221000001：sst_edit_notify_wanted()（request.headers の x-sst-notify が off なら false）をトリガーの WHEN に。notify_project_edit の items に hq_staff を追加。Edge Function notify-project-edit v3（担当：○○、Verify JWT は ON のまま）。
 
 ### 担当外（触らない）
 - sales テーブルへの売上データ取り込み（2026年11月分を取り込み中）。別のチャットが担当。読むのはよいが書き換えない。

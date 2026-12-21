@@ -954,6 +954,29 @@ function QtyInput({value,onCommit,style}){
     onBlur={()=>{ if(!(roundQty(parseFloat(draft))>0)) setDraft(String(value)); }}
     style={style}/>;
 }
+// 数量のドロップ（よく使う数をすぐ選ぶ）。選んだらその数にする。打ち込みは QtyInput / CatalogAdd で
+const QTY_PICKS=[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30,40,50,60,70,80,90,100];
+function QtyDrop({onPick,label,color}){
+  const col=color||'#16a34a';
+  return <select value="" title="数量を選ぶ" onClick={e=>e.stopPropagation()}
+    onChange={e=>{ const q=roundQty(parseFloat(e.target.value)); if(q>0) onPick(q); }}
+    style={{width:label?54:34,height:26,padding:'0 2px',fontSize:12,fontWeight:700,border:'1.5px solid '+col,borderRadius:5,background:'#fff',color:col,cursor:'pointer',flexShrink:0}}>
+    <option value="">{label||'▼'}</option>
+    {QTY_PICKS.map(n=><option key={n} value={n}>{n}</option>)}
+  </select>;
+}
+// 物品リストの「追加」：数を打ち込んで追加（Enterでも追加）／ドロップで選んで追加／空なら1
+function CatalogAdd({onAdd,btnStyle}){
+  const [t,setT]=React.useState('');
+  const go=()=>{ const n=roundQty(parseFloat(t)); onAdd(n>0?n:1); setT(''); };
+  return <div style={{display:'flex',alignItems:'center',gap:4}}>
+    <input type="text" inputMode="decimal" value={t} placeholder="1" title="数量を打ち込んで「追加」（Enterでも追加）"
+      onChange={e=>setT(normQtyText(e.target.value))} onKeyDown={e=>{ if(e.key==='Enter') go(); }}
+      style={{width:42,height:28,fontSize:14,fontWeight:800,textAlign:'center',border:'1.5px solid var(--border)',borderRadius:5,padding:'2px 4px',background:'#fff',color:'#0f2a5c'}}/>
+    <QtyDrop label="数▼" color="#0f2a5c" onPick={q=>{ onAdd(q); setT(''); }}/>
+    <button onClick={go} style={btnStyle}>追加</button>
+  </div>;
+}
 function calcTotal(item,days,setupMode){
   const p=PRICE_TABLE[item.name];if(!p)return 0;
   return p.base*item.qty + calcItemSetup(p,item.qty,setupMode) + calcExt(p,days)*item.qty;
@@ -3076,8 +3099,9 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   // 利用日数：開催日が入っていればそこから自動算出（プレビュー表示と金額計算で同じ値を使う）
   const days=(!eventUndef&&eventDateFrom&&eventDateTo)?Math.round((new Date(eventDateTo)-new Date(eventDateFrom))/86400000)+1:((!eventUndef&&eventDateFrom)?1:daysManual);
   const [showPdf,setShowPdf]=useState(false);
-  const [setupDisplayMode,setSetupDisplayMode]=useState('combined'); // 'combined'|'perItem'|'total'
-  const [extDisplayMode,setExtDisplayMode]=useState('included'); // 'included'|'separate'
+  // 設営撤去費の書き方：新しい見積は「別の項目（末尾に一式）」が既定（2026-12-21 石川さん要望）。発行した書き方は snapshot に残し、編集・発行履歴で同じ形に戻す
+  const [setupDisplayMode,setSetupDisplayMode]=useState(()=>{const sn=editDocData&&editDocData.snapshot;return (sn&&sn.setupDisplayMode)||'total';}); // 'combined'|'perItem'|'total'
+  const [extDisplayMode,setExtDisplayMode]=useState(()=>{const sn=editDocData&&editDocData.snapshot;return (sn&&sn.extDisplayMode)||'included';}); // 'included'|'separate'
   const [showLoadingSheet,setShowLoadingSheet]=useState(false);
   const [docType,setDocType]=useState('estimate');
   // カスタム商品入力フォーム
@@ -3104,16 +3128,17 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const groups={};
   filtered.forEach(it=>{ if(!groups[it.cat]) groups[it.cat]=[]; groups[it.cat].push(it); });
 
-  function addToCart(name){
+  function addToCart(name,n){
     const item = PRICE_TABLE[name];
     if(!item) return;
+    const addN = roundQty(n)>0 ? roundQty(n) : 1;
     if(insertAt!==null){
       const at=Math.min(insertAt,cart.length);
       let s0=0;for(let j=at-1;j>=0;j--){if(cart[j].type==='divider'){s0=j+1;break;}}
       let e0=cart.length;for(let j=at;j<cart.length;j++){if(cart[j].type==='divider'){e0=j;break;}}
       let ex=-1;for(let j=s0;j<e0;j++){if(cart[j].name===name&&!cart[j].custom&&!cart[j].memo){ex=j;break;}}
-      if(ex>=0){setCart(prev=>prev.map((c,j)=>j===ex?{...c,qty:roundQty(c.qty+1)}:c));}
-      else{setCart(prev=>[...prev.slice(0,at),{name,qty:1,...item},...prev.slice(at)]);setInsertAt(at+1);}
+      if(ex>=0){setCart(prev=>prev.map((c,j)=>j===ex?{...c,qty:roundQty(c.qty+addN)}:c));}
+      else{setCart(prev=>[...prev.slice(0,at),{name,...item,qty:addN},...prev.slice(at)]);setInsertAt(at+1);}
       return;
     }
     setCart(prev=>{
@@ -3121,8 +3146,8 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
       for(let j=prev.length-1;j>=0;j--){if(prev[j].type==='divider'){lastDivIdx=j;break;}}
       const sf=lastDivIdx+1;
       let exIdx=-1;for(let j=sf;j<prev.length;j++){if(prev[j].name===name&&!prev[j].custom&&!prev[j].memo){exIdx=j;break;}}
-      if(exIdx>=0) return prev.map((c,j)=>j===exIdx?{...c,qty:roundQty(c.qty+1)}:c);
-      return [...prev,{name,qty:1,...item}];
+      if(exIdx>=0) return prev.map((c,j)=>j===exIdx?{...c,qty:roundQty(c.qty+addN)}:c);
+      return [...prev,{name,...item,qty:addN}];
     });
   }
   function addCustomToCart(){
@@ -3165,6 +3190,10 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
     if(item.custom) return Math.floor(item.base*item.qty);
     return Math.floor((item.base+calcExt(item,d)+calcItemSetup(item,mode))*item.qty);
   };
+  // 画面の物品ごとの金額：設営撤去費を別の項目にするときは物品だけの金額を出す（合計は変わらない）
+  const setupSeparate = setupMode!=='none' && setupDisplayMode!=='combined';
+  const rowAmount=(item)=>itemTotal(item,days,setupSeparate?'none':setupMode);
+  const setupSum = setupMode==='none' ? 0 : cart.filter(it=>it.type!=='divider'&&!it.custom).reduce((a,it)=>a+calcItemSetup(it,setupMode)*it.qty,0);
 
   const cartSub = cart.filter(it=>it.type!=='divider').reduce((a,it)=>a+itemTotal(it,days,setupMode),0);
   // -- 通常値引き計算 --
@@ -3306,6 +3335,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               discount_value: discountValInt||null,
               rounding_unit: roundingUnit||null,
               discount_amt: discountAmt||null,
+              snapshot: {setupDisplayMode:setupDisplayMode, extDisplayMode:extDisplayMode},
             }).select('id').single();
             if(error){ alert('保存エラー: '+error.message); return false; }
             // PDFをStorageにアップロード
@@ -3426,6 +3456,19 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                       </button>
                     ))}
                   </div>
+                  {setupMode!=='none'&&(
+                    <div style={{marginTop:6}}>
+                      <div style={{fontSize:10,color:'var(--text-sub)',marginBottom:3,fontWeight:700}}>見積書での設営・撤去費の書き方</div>
+                      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:4}}>
+                        {[['total','別の項目（末尾に一式）'],['perItem','物品ごとに別の行'],['combined','物品の金額に込み']].map(([m,lb])=>(
+                          <button key={m} onClick={()=>setSetupDisplayMode(m)}
+                            style={{padding:'5px 4px',border:'1.5px solid '+(setupDisplayMode===m?C.blue:'var(--border)'),borderRadius:5,fontSize:10,fontWeight:700,cursor:'pointer',background:setupDisplayMode===m?C.blue:'#fff',color:setupDisplayMode===m?'#fff':'var(--text-sub)'}}>
+                            {lb}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 {/* 日程 */}
                 <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:6}}>
@@ -3515,11 +3558,13 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                             {inCart?(
                               <div style={{display:'flex',alignItems:'center',gap:4}}>
                                 <button onClick={()=>{ if(inCart.qty<=1) removeFromCart(item.name,false,inCartIdx); else updateQty(item.name,inCart.qty-1,false,inCartIdx); }} style={{width:28,height:28,border:'1.5px solid #16a34a',borderRadius:6,background:'#fff',color:'#16a34a',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>−</button>
-                                <span style={{minWidth:30,textAlign:'center',fontSize:15,fontWeight:800,color:'#16a34a'}}>{inCart.qty}</span>
+                                <QtyInput value={inCart.qty} onCommit={q=>updateQty(item.name,q,false,inCartIdx)}
+                                  style={{width:46,height:28,fontSize:15,fontWeight:800,textAlign:'center',border:'1.5px solid #16a34a',borderRadius:6,padding:'2px 4px',background:'#fff',color:'#16a34a'}}/>
+                                <QtyDrop onPick={q=>updateQty(item.name,q,false,inCartIdx)}/>
                                 <button onClick={()=>addToCart(item.name)} style={{width:28,height:28,border:'none',borderRadius:6,background:'#16a34a',color:'#fff',fontSize:16,fontWeight:800,cursor:'pointer',lineHeight:1}}>＋</button>
                               </div>
                             ):(
-                              <button onClick={()=>addToCart(item.name)} style={{width:88,height:28,border:'none',borderRadius:6,background:C.navy,color:'#fff',fontSize:12,fontWeight:700,cursor:'pointer'}}>追加</button>
+                              <CatalogAdd onAdd={q=>addToCart(item.name,q)} btnStyle={{width:52,height:28,border:'none',borderRadius:6,background:C.navy,color:'#fff',fontSize:12,fontWeight:700,cursor:'pointer'}}/>
                             )}
                           </div>
                         </div>
@@ -3583,7 +3628,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                     if(!isDiv&&ownerDiv>=0&&collapsedBooths[keyOf(ownerDiv)]) return null;
                     const myKey=isDiv?keyOf(idx):null;
                     const collapsedNow=isDiv&&!!collapsedBooths[myKey];
-                    let bCount=0,bSum=0; if(isDiv){for(let k=idx+1;k<cart.length&&cart[k].type!=='divider';k++){bCount++;bSum+=itemTotal(cart[k],days,setupMode);}}
+                    let bCount=0,bSum=0; if(isDiv){for(let k=idx+1;k<cart.length&&cart[k].type!=='divider';k++){bCount++;bSum+=rowAmount(cart[k]);}}
                     return (<React.Fragment key={it.type==='divider'?'div-'+idx:(it.custom?it.id:it.name)+'-'+idx}>
                     {idx===0&&<div style={{display:'flex',gap:4}}>{divBtn(0)}{itemBtn(0)}</div>}
                     {it.type==='divider'?(
@@ -3609,9 +3654,10 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                         <QtyInput value={it.qty}
                           onCommit={q=>updateQty(it.custom?it.id:it.name,q,it.custom,idx)}
                           style={{width:48,fontSize:14,fontWeight:800,textAlign:'center',border:'1.5px solid '+C.blue,borderRadius:5,padding:'2px 4px',background:'#fff',color:C.navy}}/>
+                        <QtyDrop color={C.blue} onPick={q=>updateQty(it.custom?it.id:it.name,q,it.custom,idx)}/>
                         <button onClick={()=>updateQty(it.custom?it.id:it.name,it.qty+1,it.custom,idx)} style={{width:24,height:24,border:'1px solid var(--border)',borderRadius:5,background:'#fff',cursor:'pointer',fontSize:13,fontWeight:700}}>＋</button>
                         <span style={{fontSize:10,color:'var(--text-muted)'}}>点</span>
-                        <span style={{marginLeft:'auto',fontSize:11,fontWeight:700,color:C.navy}}>¥{itemTotal(it,days,setupMode).toLocaleString()}</span>
+                        <span style={{marginLeft:'auto',fontSize:11,fontWeight:700,color:C.navy}}>¥{rowAmount(it).toLocaleString()}</span>
                       </div>
                       <input value={it.memo||''} onChange={e=>updateMemo(idx,e.target.value)} placeholder="備考（例：黒、トラス足込み）"
                         style={{marginTop:3,width:'100%',fontSize:10,border:'1px solid var(--border)',borderRadius:4,padding:'2px 6px',background:'#fff',color:C.text}}/>
@@ -3723,6 +3769,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
               <div style={{fontSize:24,fontWeight:900,marginBottom:6}}>¥{total.toLocaleString()}</div>
               <div style={{fontSize:10,opacity:0.7,display:'grid',gap:1}}>
                 <div style={{display:'flex',justifyContent:'space-between'}}><span>商品小計</span><span>¥{cartSub.toLocaleString()}</span></div>
+                {setupSum>0&&<div style={{display:'flex',justifyContent:'space-between',paddingLeft:10}}><span>うち 設営・撤去費</span><span>¥{setupSum.toLocaleString()}</span></div>}
                 {regularDiscountAmt<0&&<div style={{display:'flex',justifyContent:'space-between',color:'#fca5a5'}}><span>値引き</span><span>¥{regularDiscountAmt.toLocaleString()}</span></div>}
                 {roundingDiscountAmt<0&&<div style={{display:'flex',justifyContent:'space-between',color:'#93c5fd'}}><span>端数調整</span><span>¥{roundingDiscountAmt.toLocaleString()}</span></div>}
                 <div style={{display:'flex',justifyContent:'space-between'}}><span>消費税10%</span><span>¥{tax.toLocaleString()}</span></div>
@@ -3770,7 +3817,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
                   cartSub, subTotal, tax, total, note:quoteNote, discountAmt, regularDiscountAmt, roundingDiscountAmt,
                   calcExt, calcItemSetup, itemTotal, docType,
                   setupDateFrom, setupDateTo, eventDateFrom, eventDateTo, teardownDateFrom, teardownDateTo,
-                  setupUndef, eventUndef, teardownUndef, extDisplayMode,
+                  setupUndef, eventUndef, teardownUndef, extDisplayMode, setupDisplayMode,
                 }}/>
               </div>
               </div>{/* /縮小コンテナ */}
@@ -6580,6 +6627,8 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
           setupUndef: doc.setup_undef||false,
           eventUndef: doc.event_undef||false,
           teardownUndef: doc.teardown_undef||false,
+          setupDisplayMode: (doc.snapshot&&doc.snapshot.setupDisplayMode)||'combined',
+          extDisplayMode: (doc.snapshot&&doc.snapshot.extDisplayMode)||'included',
         }}/>
       </PrintModal>
     )}
@@ -7668,6 +7717,7 @@ function ProjectsPage({user}){
   const loadQuoteCounts=()=>{supabase.from('documents').select('project_id').is('deleted_at',null).not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setQuoteMap(m);});};
   useEffect(()=>{loadQuoteCounts();},[]);
   const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
+  const [notifyEdit,setNotifyEdit]=useState(true); // 更新したことを社内LINE（SST社内通知）で知らせるか
   const [manualAmt,setManualAmt]=useState(false);const [logAll,setLogAll]=useState(false);const [showPri,setShowPri]=useState(false);
   const [pStat,setPStat]=useState(()=>{try{const m=window.__pjStatus||'';window.__pjStatus='';return m||'すべて';}catch(e){return 'すべて';}});
   const [pMonth,setPMonth]=useState(()=>{try{const m=window.__pjMonth||'';window.__pjMonth='';return m||'全期間';}catch(e){return '全期間';}});
@@ -7728,9 +7778,20 @@ function ProjectsPage({user}){
       maker_staff:(f.maker_staff||'').trim()||null,
     };
     if(editId){
-      const {data,error}=await supabase.from('projects').update(base).eq('id',editId).select().single();
+      const uq=supabase.from('projects').update(base).eq('id',editId).select().single();
+      // 知らせないときは目印のヘッダーを付ける（DBの通知トリガーがこれを見て送らない）
+      if(!notifyEdit){ try{ uq.headers['x-sst-notify']='off'; }catch(e){} }
+      let {data,error}=await uq;
+      // 万一、目印のヘッダーで通信が通らなかったときは、目印なしで保存し直す（保存を優先。通知は送られる）
+      let quietFailed=false;
+      if(error&&!notifyEdit&&/fetch|network|load failed/i.test(String(error.message||''))){
+        const r2=await supabase.from('projects').update(base).eq('id',editId).select().single();
+        data=r2.data;error=r2.error;quietFailed=!r2.error;
+      }
       setSaving(false);
       if(error){alert('更新エラー: '+error.message);return;}
+      if(!notifyEdit&&!quietFailed)logAct(editId,'更新（LINE通知なし）','');
+      if(quietFailed)alert('保存しました。ただ、LINE通知を止められなかったため、社内LINEに通知が届いています。');
       const old=rows.find(x=>x.id===editId)||{};
       if((old.sales_type||'外部')!==base.sales_type)logAct(editId,'種別を変更',(old.sales_type||'外部')+' → '+base.sales_type);
       if((old.maker_staff||'')!==(base.maker_staff||''))logAct(editId,'製作担当を変更',(old.maker_staff||'未定')+' → '+(base.maker_staff||'未定'));
@@ -7749,7 +7810,7 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
   const openInternal=()=>{setF({...blank,sales_type:'内部'});setNewCust(false);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||'',channel:r.channel||'',maker_staff:r.maker_staff||''});setManualAmt(false);setLogAll(false);setShowPri(false);setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||'',channel:r.channel||'',maker_staff:r.maker_staff||''});setManualAmt(false);setLogAll(false);setShowPri(false);setNotifyEdit(true);setEditId(r.id);setShow(true);};
   useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(sType==='すべて'||(r.sales_type||'外部')===sType)&&(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
@@ -8012,6 +8073,7 @@ function ProjectsPage({user}){
             <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
               {editId&&<button type="button" disabled={saving} onClick={async()=>{const r0=rows.find(x=>x.id===editId);if(!r0)return;if(await deleteProjectSafe(r0,who)){setRows(p=>p.filter(x=>x.id!==r0.id));setF(blank);setEditId(null);setShow(false);}}} title="重複して登録した案件などを削除します" style={{marginRight:'auto',padding:'9px 14px',border:'1px solid '+C.redBorder,background:'#fff',color:C.red,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>🗑 この案件を削除</button>}
               {editId&&<PjLoadingSheetButton project={rows.find(x=>x.id===editId)} onSaved={()=>loadLogs(editId)} style={{padding:'9px 14px',border:'1px solid #2d6a4f',background:'#f0fdf4',color:'#2d6a4f',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}/>}
+              {editId&&<label title="チェックを外すと、この更新は社内LINE（SST社内通知）に流れません" style={{display:'flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,color:notifyEdit?C.navy:C.textMuted,cursor:'pointer',userSelect:'none'}}><input type="checkbox" checked={notifyEdit} onChange={e=>setNotifyEdit(e.target.checked)} style={{width:16,height:16}}/>更新したことを社内LINEで知らせる</label>}
               <button disabled={saving} onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>キャンセル</button>
               <button disabled={saving} onClick={save} style={{padding:'9px 22px',border:'none',background:C.navy,color:'#fff',borderRadius:8,fontSize:14,fontWeight:700,cursor:'pointer'}}>{saving?'保存中...':(editId?'更新する':'登録する')}</button>
             </div>
