@@ -6511,6 +6511,24 @@ function LoginPage({onLogin}){
 // ===== 発行履歴 詳細モーダル =====
 // 段階4：見積書メール送信（Gmail の作成画面を開くだけ。送信は本人が押す）
 // ▼ 件名・本文はここで直せます。{顧客名} {担当者名} {案件名} は自動で入ります。
+// ===== 発行したPDF（documents バケット）は非公開。ログイン中だけ短時間の署名付きURLで開く =====
+// pdf_url には発行時の公開URL形式（…/storage/v1/object/public/documents/<id>.pdf）が入っている。そこから保存パスを取り出す。
+const DOC_PDF_MARK='/storage/v1/object/public/documents/';
+function docPdfPath(url){
+  if(!url)return null;const s=String(url);const i=s.indexOf(DOC_PDF_MARK);if(i<0)return null;
+  let p=s.slice(i+DOC_PDF_MARK.length).split('?')[0].split('#')[0];
+  try{p=decodeURIComponent(p);}catch(e){}
+  return p||null;
+}
+async function openDocPdf(url){
+  const path=docPdfPath(url);
+  if(!path){window.open(url,'_blank','noopener');return;}
+  const w=window.open('','_blank');
+  const {data,error}=await supabase.storage.from('documents').createSignedUrl(path,300);
+  if(error||!data||!data.signedUrl){if(w)w.close();alert('PDFを開けませんでした'+(error&&error.message?'（'+error.message+'）':'')+'。ログインし直してからもう一度お試しください。');return;}
+  if(w){try{w.opener=null;}catch(e){}w.location.href=data.signedUrl;}else window.location.href=data.signedUrl;
+}
+const pdfClick=url=>e=>{e.preventDefault();e.stopPropagation();openDocPdf(url);};
 const QUOTE_MAIL_SUBJECT='【砂辺松福テント】お見積書のご送付';
 const QUOTE_MAIL_BODY='{顧客名} 様\n\nお世話になっております。砂辺松福テントの{担当者名}です。\nお見積書をお送りいたします。ご確認のほど、よろしくお願いいたします。';
 // ▲ ここまで
@@ -6564,7 +6582,7 @@ function QuoteMailDialog({doc,projectId,onClose}){
         <div style={{fontSize:11,color:C.textMuted}}>PDFは自動では付きません。Gmailが開いたら、PDFをドラッグして添付してください。</div>
         {err&&<div style={{fontSize:12,color:C.red}}>{err}</div>}
         <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-          {doc.pdf_url?<a href={doc.pdf_url} target="_blank" rel="noopener noreferrer" style={{padding:'7px 14px',border:'1px solid '+C.blue,borderRadius:8,fontSize:13,fontWeight:700,color:C.blue,textDecoration:'none'}}>📄 PDFを開く</a>:<span style={{fontSize:11,color:C.textMuted}}>この見積書にはPDFが保存されていません（見積履歴の「PDFを見る」から保存できます）</span>}
+          {doc.pdf_url?<a href={doc.pdf_url} onClick={pdfClick(doc.pdf_url)} onAuxClick={pdfClick(doc.pdf_url)} target="_blank" rel="noopener noreferrer" style={{padding:'7px 14px',border:'1px solid '+C.blue,borderRadius:8,fontSize:13,fontWeight:700,color:C.blue,textDecoration:'none'}}>📄 PDFを開く</a>:<span style={{fontSize:11,color:C.textMuted}}>この見積書にはPDFが保存されていません（見積履歴の「PDFを見る」から保存できます）</span>}
           <button onClick={onClose} style={{padding:'7px 14px',background:'#fff',color:C.textSub,border:'1px solid '+C.border,borderRadius:8,fontSize:13,cursor:'pointer'}}>やめる</button>
           <button onClick={openGmail} style={{padding:'7px 16px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>Gmailで開く</button>
         </div>
@@ -6939,7 +6957,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
             </button>
           )}
           {doc.pdf_url&&(
-            <a href={doc.pdf_url} target="_blank" rel="noopener noreferrer"
+            <a href={doc.pdf_url} onClick={pdfClick(doc.pdf_url)} onAuxClick={pdfClick(doc.pdf_url)} target="_blank" rel="noopener noreferrer"
               style={{padding:'8px 20px',border:'1.5px solid #1e4db7',borderRadius:7,background:'#e8eef8',color:'#1e4db7',fontSize:13,fontWeight:700,cursor:'pointer',textDecoration:'none',display:'flex',alignItems:'center',gap:6}}>
               📄 PDF開く
             </a>
@@ -7788,7 +7806,7 @@ function QuotesModal({project,user,onClose,onChange}){
               {chip(d)}{i===0&&<span style={{fontSize:10,fontWeight:700,color:C.green,border:'1px solid '+C.green,borderRadius:8,padding:'0 6px'}}>最新</span>}
               <div style={{flex:1,minWidth:160,fontSize:12,color:C.textSub}}><div style={{fontWeight:700,color:C.navy}}>{d.project_name||d.customer_name||'（名称なし）'}<VersionBadge id={d.id} ver={ver}/></div>{dateOf(d)}{d.created_by_name?'　'+d.created_by_name:''}</div>
               <div style={{fontSize:15,fontWeight:800,color:C.navy,whiteSpace:'nowrap'}}>{yen(d.total_amount)}</div>
-              {d.pdf_url&&<a href={d.pdf_url} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:C.blue,textDecoration:'none'}}>PDFを開く</a>}
+              {d.pdf_url&&<a href={d.pdf_url} onClick={pdfClick(d.pdf_url)} onAuxClick={pdfClick(d.pdf_url)} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:C.blue,textDecoration:'none'}}>PDFを開く</a>}
               <button onClick={()=>openView(d)} style={{padding:'2px 10px',border:'1px solid '+C.blueBorder,background:'#fff',color:C.blue,borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>🖨️ 見る</button>
               <button onClick={()=>openEdit(d)} title="この見積を開いて直し、新しい版として発行します" style={{padding:'2px 10px',border:'1px solid #1e7a3d',background:'#e8f5ee',color:'#1e7a3d',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>✏️ 編集</button>
               <QuoteMailButton doc={d} projectId={project.id} label="✉ 送信" style={{padding:'2px 10px',border:'1px solid #7c3aed',background:'#f5f3ff',color:'#7c3aed',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}/>
