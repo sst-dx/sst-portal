@@ -903,14 +903,17 @@ const RATE_TOTAL    = 1 + RATE_KOUJOU + RATE_GENBA + RATE_UNSOHI; // 1.35
 
 function calcAwning(basePrice) {
   if(!basePrice) return null;
-  const taxExcl = Math.round(basePrice * RATE_TOTAL);
+  const koujou = Math.round(basePrice * RATE_KOUJOU);
+  const genba  = Math.round(basePrice * RATE_GENBA);
+  const unsohi = Math.round(basePrice * RATE_UNSOHI);
+  const taxExcl = basePrice + koujou + genba + unsohi; // 見積書の明細4行の合計と同じにする
   const tax     = Math.round(taxExcl * 0.1);
   const taxIncl = taxExcl + tax;
   return {
     base: basePrice,
-    koujou: Math.round(basePrice * RATE_KOUJOU),
-    genba:  Math.round(basePrice * RATE_GENBA),
-    unsohi: Math.round(basePrice * RATE_UNSOHI),
+    koujou,
+    genba,
+    unsohi,
     taxExcl,
     tax,
     taxIncl,
@@ -942,7 +945,44 @@ function exclFromInclFloorTax(total){
   let s=t-Math.ceil(t/11);
   while((s+1)+Math.floor((s+1)*0.1)<=t) s++;
   while(s>0 && s+Math.floor(s*0.1)>t) s--;
-  return (s+Math.floor(s*0.1)===t) ? s : Math.round(t/1.1);
+  return (s+Math.floor(s*0.1)===t) ? s : t-Math.floor(t/11);
+}
+// 消費税の端数処理（ページごとに今までどおり）
+function TAX_FLOOR(s){ return Math.floor(s*0.1); }
+function TAX_ROUND(s){ return Math.round(s*0.1); }
+// 税込の目標額から税抜を出す。ふだんの税の計算でぴったりになる税抜を探し、
+// どうしても合わない目標額（11で割った余りの関係で1/11ほどある）は、税込から逆算した税（税込×10/110の切り捨て）で合わせる
+function exclForTarget(total,taxFn){
+  const t=Math.round(Number(total)||0);
+  if(t<=0) return 0;
+  const s0=t-Math.floor(t/11);
+  for(const s of [s0,s0-1,s0+1]) if(s+taxFn(s)===t) return s;
+  return s0;
+}
+// 税：目標額を指定していて、税抜がその目標額の税抜と同じときは「目標額−税抜」。それ以外はふだんの計算
+function taxFor(sub,target,taxFn){
+  const t=Math.round(Number(target)||0);
+  if(t>0 && exclForTarget(t,taxFn)===sub) return t-sub;
+  return taxFn(sub);
+}
+// リースの1品目の金額を「物品」「延長料（段階ごと）」「設営撤去費」に分けて、それぞれ円にそろえる
+// （数量が小数でも、見積書の明細の合計と画面の合計が合うように。数量が整数なら今までと同じ金額）
+function leaseExtTiers(days){
+  const d=Math.max(1,Number(days)||1);
+  return [
+    {k:'ext1w', n:Math.min(d-1,6), from:2, to:Math.min(d,7)},
+    {k:'ext4w', n:d>7?Math.min(d,28)-7:0, from:8, to:Math.min(d,28)},
+    {k:'ext4wplus', n:d>28?d-28:0, from:29, to:d},
+  ];
+}
+function leaseParts(p,qty,days,mode,custom){
+  const q=Number(qty)||0;
+  const base=Math.floor((Number(p.base)||0)*q);
+  if(custom) return {base, ext:0, extTiers:[0,0,0], setup:0, total:base};
+  const extTiers=leaseExtTiers(days).map(t=>t.n>0?Math.floor((Number(p[t.k])||0)*q)*t.n:0);
+  const ext=extTiers[0]+extTiers[1]+extTiers[2];
+  const setup=Math.floor(Math.round((Number(p.setup)||0)*setupRate(mode))*q);
+  return {base, ext, extTiers, setup, total:base+ext+setup};
 }
 // 数量入力（小数OK）。入力途中の「4.」なども消えないよう、文字のまま持つ
 function QtyInput({value,onCommit,style}){
@@ -1598,12 +1638,12 @@ function AwningPrintContent({ r, qty, mode, discount }){
   let discountAmt = 0;        // 税別ベースの値引き額（マイナス）
   let targetExcl = preSub;
   if(discount && discount>0){
-    targetExcl = Math.round(discount / 1.1);        // 目標税込から税別を逆算
+    targetExcl = exclForTarget(discount, TAX_ROUND); // 目標税込から税別を逆算
     discountAmt = targetExcl - preSub;              // マイナス値
   }
   const sub = preSub + discountAmt;                 // 値引き後の税別小計
-  const tax = Math.round(sub*0.1);
-  const total = sub + tax;                          // 値引き後の税込合計（≒目標額）
+  const tax = taxFor(sub, discount>0?discount:0, TAX_ROUND);
+  const total = sub + tax;                          // 値引き後の税込合計（目標額ぴったり）
   const discountTaxInclDiff = origTotal - total;    // 税込ベースの値引き相当額
 
   const lines = [
@@ -1619,7 +1659,7 @@ function AwningPrintContent({ r, qty, mode, discount }){
   return(
     <>
       <BillHead title="御見積書" quoteDate={r.quoteDate} subject={stripHonorific(r.clientName)+' オーニングお見積もり'} addressee={withHonorific(r.clientName,r.honorific)}/>
-      <BillTotalBox taxIncl={totalCalc} taxExcl={subAfterAdj} tax={taxCalc}/>
+      <BillTotalBox taxIncl={total} taxExcl={sub} tax={tax}/>
       <BillSectionTitle>ご提案内容</BillSectionTitle>
       <BillSpecTable rows={[
         ['製品名', `${r.spec.series}・スタンダードタイプ`],
@@ -1682,9 +1722,10 @@ function LeasePrintContent({ data }){
     // カスタム商品はitem自体の値を、通常商品はPRICE_TABLEを参照
     const p = item.custom ? item : PRICE_TABLE[item.name];
     if(!p) return [];
-    const base=p.base*item.qty;
-    const setup=item.custom ? 0 : Math.floor(calcItemSetup(p,item.qty,setupMode));
-    const ext=extSep ? 0 : calcExt(p,displayDays)*item.qty;
+    const parts=leaseParts(p,item.qty,displayDays,setupMode,item.custom); // 画面の合計と同じ円のそろえ方
+    const base=parts.base;
+    const setup=parts.setup;
+    const ext=extSep ? 0 : parts.ext;
 
     let detail=item.custom ? (item.spec||'') : p.spec;
     if(item.memo) detail=detail?detail+' ／ '+item.memo:item.memo;
@@ -1692,21 +1733,21 @@ function LeasePrintContent({ data }){
 
     if(dispMode==='perItem' && setup > 0){
       // 物品ごと行分割：物品行（setup抜き）＋設営撤去費行
-      const itemAmt = Math.floor(base+ext);
+      const itemAmt = base+ext;
       const itemRow = {item:item.name, detail, qty:`${item.qty}`, unit:`${p.base.toLocaleString()}円`, amount:`${itemAmt.toLocaleString()}円`};
       const setupRow = {item:`${item.name} ${setupLabel}`, detail:'', qty:'1式', unit:`${setup.toLocaleString()}円`, amount:`${setup.toLocaleString()}円`, isSetupRow:true};
       return [itemRow, setupRow];
     } else if(dispMode==='perItem'){
       // setup=0の物品は物品行のみ
-      const tot = Math.floor(base+ext);
+      const tot = base+ext;
       return [{item:item.name, detail, qty:`${item.qty}`, unit:`${p.base.toLocaleString()}円`, amount:`${tot.toLocaleString()}円`}];
     } else if(dispMode==='total'){
       // 末尾一式まとめ：物品費のみ
-      const tot = Math.floor(base+ext);
+      const tot = base+ext;
       return [{item:item.name, detail, qty:`${item.qty}`, unit:`${p.base.toLocaleString()}円`, amount:`${tot.toLocaleString()}円`}];
     } else {
       // combined（デフォルト）：設営撤去費込みで1行
-      const tot=Math.floor(base+setup+ext);
+      const tot=base+setup+ext;
       if(!item.custom && setupMode!=='none') detail+=` ／ ${setupShort[setupMode]}`;
       return [{item:item.name, detail, qty:`${item.qty}`, unit:`${p.base.toLocaleString()}円`, amount:`${tot.toLocaleString()}円`}];
     }
@@ -1714,21 +1755,16 @@ function LeasePrintContent({ data }){
 
   // 延長料を別行にまとめる（段階：2〜7日目／8〜28日目／29日目〜）
   if(extSep){
+    // 1日あたりの額は品目ごとに円にそろえてから足す（物品の行と同じそろえ方）
     const rateSum=(k)=>items.reduce((a,it)=>{
-      if(it.type==='divider') return a;
-      const p = it.custom ? it : PRICE_TABLE[it.name];
+      if(it.type==='divider' || it.custom) return a;
+      const p = PRICE_TABLE[it.name];
       if(!p) return a;
-      return a + ((p[k]||0)*it.qty);
+      return a + Math.floor((p[k]||0)*(Number(it.qty)||0));
     },0);
-    const d = displayDays;
-    const tiers=[
-      {k:'ext1w', n:Math.min(d-1,6), label:`2〜${Math.min(d,7)}日目`},
-      {k:'ext4w', n:d>7?Math.min(d,28)-7:0, label:`8〜${Math.min(d,28)}日目`},
-      {k:'ext4wplus', n:d>28?d-28:0, label:`29〜${d}日目`},
-    ];
-    tiers.forEach(t=>{
+    leaseExtTiers(displayDays).forEach(t=>{
       const r=rateSum(t.k);
-      if(t.n>0 && r>0) lines.push({item:'延長料', detail:t.label, qty:`${t.n}日`, unit:`${r.toLocaleString()}円`, amount:`${(t.n*r).toLocaleString()}円`});
+      if(t.n>0 && r>0) lines.push({item:'延長料', detail:`${t.from}〜${t.to}日目`, qty:`${t.n}日`, unit:`${r.toLocaleString()}円`, amount:`${(t.n*r).toLocaleString()}円`});
     });
   }
 
@@ -1738,7 +1774,7 @@ function LeasePrintContent({ data }){
       if(item.type==='divider' || item.custom) return acc;
       const p = PRICE_TABLE[item.name];
       if(!p) return acc;
-      return acc + calcItemSetup(p,item.qty,setupMode);
+      return acc + leaseParts(p,item.qty,displayDays,setupMode,false).setup;
     }, 0);
     if(setupTotal > 0){
       lines.push({item:`${setupLabel} 一式`, detail:'', qty:'1式', unit:`${setupTotal.toLocaleString()}円`, amount:`${setupTotal.toLocaleString()}円`});
@@ -1793,7 +1829,8 @@ function LeasePrintContent({ data }){
     </>
   );
 }
-function FabricPrintContent({ results, extraItems=[], adjust=0, customer='', subject='', honorific='御中', billNote='' }){
+// adjustBasis：'excl'＝端数値引きは税抜（2026-12-21以降の見積）。なし＝それより前の見積で、端数値引きは税込の差額として保存されている
+function FabricPrintContent({ results, extraItems=[], adjust=0, adjustBasis='', targetTotal=0, customer='', subject='', honorific='御中', billNote='' }){
   if(!results||results.length===0) return null;
   const faceNames={1:'天面',2:'前面',3:'背面',4:'左側面',5:'右側面',6:'底面'};
   const today=new Date().toISOString().slice(0,10);
@@ -1834,11 +1871,21 @@ function FabricPrintContent({ results, extraItems=[], adjust=0, customer='', sub
   const extraSum=validExtras.reduce((a,it)=>a+(parseInt(it.amount)||0),0);
 
   const totalSubRaw=results.reduce((a,r)=>a+r.sub,0)+extraSum;
-  const baseTaxIncl=totalSubRaw+Math.round(totalSubRaw*0.1);
-  const totalAll=baseTaxIncl+adjust;
-  const totalSub=Math.round(totalAll/1.1);
-  const totalTax=totalAll-totalSub;
-  if(adjust!==0) allLines.push({item:'端数調整',detail:adjust<0?'端数値引き':'割増',qty:'1式',unit:adjust.toLocaleString()+'円',amount:adjust.toLocaleString()+'円',minus:adjust<0});
+  let totalSub,totalTax,totalAll,adjLine;
+  if(adjustBasis==='excl'){
+    adjLine=adjust||0;
+    totalSub=totalSubRaw+adjLine;
+    totalTax=taxFor(totalSub,targetTotal,TAX_ROUND);
+    totalAll=totalSub+totalTax;
+  }else{
+    // 以前の見積：発行した税込合計はそのまま。端数調整の行は「税抜小計−明細の合計」で出して、明細の合計と小計を合わせる
+    const baseTaxIncl=totalSubRaw+Math.round(totalSubRaw*0.1);
+    totalAll=baseTaxIncl+(adjust||0);
+    totalSub=Math.round(totalAll/1.1);
+    totalTax=totalAll-totalSub;
+    adjLine=totalSub-totalSubRaw;
+  }
+  if(adjLine!==0) allLines.push({item:'端数調整',detail:adjLine<0?'端数値引き':'割増',qty:'1式',unit:adjLine.toLocaleString()+'円',amount:adjLine.toLocaleString()+'円',minus:adjLine<0});
   const specRows=[];
   results.forEach((r,ri)=>{
     const excludedFaces=r.faces?r.faces.filter(f=>!f.included).map(f=>`${['','①','②','③','④','⑤','⑥'][f.id]} ${faceNames[f.id]}なし`):[];
@@ -3186,14 +3233,11 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
     if(mode==='setup'||mode==='teardown') return Math.round(item.setup*0.5);
     return 0;
   };
-  const itemTotal=(item,d,mode)=>{
-    if(item.custom) return Math.floor(item.base*item.qty);
-    return Math.floor((item.base+calcExt(item,d)+calcItemSetup(item,mode))*item.qty);
-  };
+  const itemTotal=(item,d,mode)=>leaseParts(item,item.qty,d,mode,item.custom).total;
   // 画面の物品ごとの金額：設営撤去費を別の項目にするときは物品だけの金額を出す（合計は変わらない）
   const setupSeparate = setupMode!=='none' && setupDisplayMode!=='combined';
   const rowAmount=(item)=>itemTotal(item,days,setupSeparate?'none':setupMode);
-  const setupSum = setupMode==='none' ? 0 : cart.filter(it=>it.type!=='divider'&&!it.custom).reduce((a,it)=>a+calcItemSetup(it,setupMode)*it.qty,0);
+  const setupSum = setupMode==='none' ? 0 : cart.filter(it=>it.type!=='divider'&&!it.custom).reduce((a,it)=>a+leaseParts(it,it.qty,days,setupMode,false).setup,0);
 
   const cartSub = cart.filter(it=>it.type!=='divider').reduce((a,it)=>a+itemTotal(it,days,setupMode),0);
   // -- 通常値引き計算 --
@@ -3211,17 +3255,13 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   let targetTotal = 0;
   if(roundingUnit>0 && preTaxTotal>0){
     targetTotal = Math.floor(preTaxTotal/roundingUnit)*roundingUnit; // 税込合計を切り捨て
-    // 税別を逆算: subTotal+Math.floor(subTotal*0.1)===targetTotal となる最大のsubTotalを探す
-    // subTotal = targetTotal - Math.ceil(targetTotal/11) から始めて確認
-    let targetExcl = targetTotal - Math.ceil(targetTotal/11);
-    // 念のため検証（Math.floor(targetExcl*0.1)+targetExcl <= targetTotal を満たす最大値）
-    while(targetExcl + Math.floor(targetExcl*0.1) < targetTotal) targetExcl++;
-    if(targetExcl + Math.floor(targetExcl*0.1) > targetTotal) targetExcl--;
+    // 税別を逆算（税込がぴったり targetTotal になる税抜。合わない目標額は税込から逆算した税で合わせる）
+    const targetExcl = exclForTarget(targetTotal, TAX_FLOOR);
     roundingDiscountAmt = targetExcl - preTaxSubTotal; // マイナス値
   }
   const discountAmt = regularDiscountAmt + roundingDiscountAmt; // 増りの税別値引き総額
   const subTotal = cartSub + discountAmt;
-  const tax = Math.floor(subTotal*0.1);
+  const tax = taxFor(subTotal, roundingDiscountAmt!==0?targetTotal:0, TAX_FLOOR);
   const total = subTotal + tax;
 
   const SETUP_OPTIONS=[
@@ -4127,8 +4167,8 @@ function AwningPage({addActivity}){
                 const usedMode=(pdfMode==='電手動'&&result.elecCalc)||!result.manualCalc?'電手動':'手動';
                 const dsc=discount?parseInt(discount):0;
                 const preSub=calc?(calc.base+calc.koujou+calc.genba+calc.unsohi)*qty:0;
-                const subEx=dsc>0?Math.round(dsc/1.1):preSub;
-                const grand=subEx+Math.round(subEx*0.1);
+                const subEx=dsc>0?exclForTarget(dsc,TAX_ROUND):preSub;
+                const grand=subEx+taxFor(subEx,dsc>0?dsc:0,TAX_ROUND);
                 const {data:{user:u}} = await supabase.auth.getUser();
                 const {data:inserted, error} = await supabase.from('documents').insert({
                   doc_type: 'awning_estimate',
@@ -4376,24 +4416,7 @@ function AwningPreview({r, qty, onPrint, pdfMode, setPdfMode, discount, setDisco
             </div>
             <div style={{fontSize:9,color:C.textMuted,marginTop:4}}>入力すると、税込でこの金額ピッタリになるよう値引き行を自動追加します。空欄なら値引きなし。</div>
           </div>
-          {(()=>{
-            const c=pdfMode==='手動'?r.manualCalc:r.elecCalc;
-            if(!c) return null;
-            const base=Math.round(c.base*qty*1.35);
-            const baseGrand=Math.round(base*1.1);
-            const curDiscount=discount?parseInt(discount):0;
-            const adjGrand=curDiscount!==0?baseGrand+curDiscount:baseGrand;
-            return(
-              <RoundingAdjust
-                grandTotal={baseGrand}
-                hasAdj={awningAdjInput!==''}
-                adjValue={awningAdjInput}
-                onAdjChange={v=>{setAwningAdjInput(v);const d=parseInt(v)||0;setDiscount(d!==0?String(baseGrand+d):'');}}
-                onApply={(target,diff,label)=>{setAwningAdjInput(String(diff));setDiscount(String(target));}}
-                onReset={()=>{setAwningAdjInput('');setDiscount('');}}
-              />
-            );
-          })()}
+          {/* 端数値引きは上の「特別値引き（税込目標額）」で行う（同じ働きの欄が2つあり、こちらは金額がずれていたため外した） */}
           <button onClick={onPrint} style={{width:'100%',background:C.navy,color:C.white,border:'none',borderRadius:8,padding:'11px',fontSize:13,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:6}}>
             📄 {pdfMode}タイプの見積書を作成
           </button>
@@ -4566,7 +4589,8 @@ function FabricPage(){
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
   const [cart,setCart]=useState([]); // [{...result, cartId, label}]
-  const [fabricAdjust,setFabricAdjust]=useState('');
+  const [fabricAdjust,setFabricAdjust]=useState(''); // 端数値引き（税抜）
+  const [fabTarget,setFabTarget]=useState(0);         // 「税込合計を指定」で決めた目標額
   const [showFabricPdf,setShowFabricPdf]=useState(false);
   const [fabCustomer,setFabCustomer]=useState('');
   const [fabCustInfo,setFabCustInfo]=useState({});
@@ -4665,10 +4689,11 @@ function FabricPage(){
   const updateExtraItem=(id,key,val)=>setExtraItems(prev=>prev.map(it=>it.id===id?{...it,[key]:val}:it));
   const removeExtraItem=(id)=>setExtraItems(prev=>prev.filter(it=>it.id!==id));
   const extraTotal=extraItems.reduce((a,it)=>a+(parseInt(it.amount)||0),0);
-  const cartSub=cart.reduce((a,r)=>a+r.sub,0)+extraTotal;
-  const cartBaseTotal=cart.reduce((a,r)=>a+r.total,0)+extraTotal+Math.round(extraTotal*0.1);
-  const fabAdj=parseInt(fabricAdjust)||0;
-  const cartTotal=cartBaseTotal+fabAdj;
+  const cartSub=cart.reduce((a,r)=>a+r.sub,0)+extraTotal; // 値引き前の税抜小計
+  const fabAdj=parseInt(fabricAdjust)||0;                  // 端数値引き（税抜。見積書に1行で出る）
+  const fabSubAdj=cartSub+fabAdj;
+  const fabTax=taxFor(fabSubAdj,fabTarget,TAX_ROUND);       // 税は合計に対して1回だけ計算（見積書と同じ）
+  const cartTotal=fabSubAdj+fabTax;
 
   return(
     <div>
@@ -4688,7 +4713,7 @@ function FabricPage(){
             date_str: new Date().toISOString().slice(0,10),
             items: cart.map(r=>({name:r.label||r.itemName||'生地', qty:r.fabricQty||1, cat:'fabric'})),
             note: fabBillNote||'',
-            snapshot: (()=>{try{return JSON.parse(JSON.stringify({results:cart,extraItems,adjust:fabAdj,customer:fabCustomer,subject:fabSubject,honorific:fabHonorific,billNote:fabBillNote}));}catch(e){return null;}})(),
+            snapshot: (()=>{try{return JSON.parse(JSON.stringify({results:cart,extraItems,adjust:fabAdj,adjustBasis:'excl',targetTotal:fabTarget||0,customer:fabCustomer,subject:fabSubject,honorific:fabHonorific,billNote:fabBillNote}));}catch(e){return null;}})(),
           }).select('id').single();
           if(error){ alert('保存エラー: '+error.message); return false; }
           if(pdfBlob && inserted?.id){
@@ -4707,7 +4732,7 @@ function FabricPage(){
           return true;
         }}
       >
-        <FabricPrintContent results={cart} extraItems={extraItems} adjust={fabAdj} customer={fabCustomer} subject={fabSubject} honorific={fabHonorific} billNote={fabBillNote}/>
+        <FabricPrintContent results={cart} extraItems={extraItems} adjust={fabAdj} adjustBasis="excl" targetTotal={fabTarget} customer={fabCustomer} subject={fabSubject} honorific={fabHonorific} billNote={fabBillNote}/>
       </PrintModal>
     )}
     <div className="fade-in" style={{maxWidth:900,margin:'0 auto',padding:'24px 20px'}}>
@@ -4746,12 +4771,14 @@ function FabricPage(){
               <input value={fabBillNote} onChange={ev=>setFabBillNote(ev.target.value)} placeholder="備考・支払い条件（見積書下部に表示）" style={{width:'100%',boxSizing:'border-box',background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.3)',borderRadius:7,padding:'7px 10px',fontSize:12,color:'#fff'}}/>
             </div>
             <RoundingAdjust
-              grandTotal={cartBaseTotal}
+              grandTotal={cartSub}
+              taxFn={TAX_ROUND}
+              target={fabTarget}
               hasAdj={fabAdj!==0}
               adjValue={fabricAdjust}
-              onAdjChange={v=>setFabricAdjust(v)}
-              onApply={(target,diff,label)=>{setFabricAdjust(String(diff));}}
-              onReset={()=>setFabricAdjust('')}
+              onAdjChange={(v,t)=>{setFabricAdjust(v);setFabTarget(t||0);}}
+              onApply={(target,diff,label)=>{setFabricAdjust(String(diff));setFabTarget(0);}}
+              onReset={()=>{setFabricAdjust('');setFabTarget(0);}}
             />
             <button onClick={()=>setShowFabricPdf(true)}
               style={{background:'#fff',color:C.navy,border:'none',borderRadius:8,padding:'10px 18px',fontSize:13,fontWeight:700,cursor:'pointer'}}>
@@ -4981,6 +5008,7 @@ function FreePage(){
   const [subject,setSubject]=useState('');
   const [lines,setLines]=useState([{id:'fl_'+Date.now(),name:'',detail:'',qty:'1',unit:'式',price:''}]);
   const [adjustAmount,setAdjustAmount]=useState('');
+  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
   const [adjustLabel,setAdjustLabel]=useState('');
   const [billNote,setBillNote]=useState('');
   const [showPdf,setShowPdf]=useState(false);
@@ -4996,7 +5024,7 @@ function FreePage(){
   const sub=lines.reduce((a,l)=>a+lineAmount(l),0);
   const adj=parseInt(adjustAmount)||0;
   const subTotal=sub+adj;
-  const tax=Math.round(subTotal*0.1);
+  const tax=taxFor(subTotal,adjTarget,TAX_ROUND);
   const total=subTotal+tax;
 
   const inp={width:'100%',padding:'9px 12px',border:'1.5px solid '+C.border,borderRadius:8,fontSize:13,boxSizing:'border-box',background:'#f8fafd'};
@@ -5078,7 +5106,7 @@ function FreePage(){
           <div style={{color:'rgba(255,255,255,0.7)',fontSize:11,marginTop:2}}>税別 ¥{subTotal.toLocaleString()} ／ 消費税 ¥{tax.toLocaleString()}</div>
         </div>
         <div style={{display:'flex',flexDirection:'column',gap:8,alignItems:'stretch'}}>
-          <RoundingAdjust grandTotal={sub} hasAdj={adj!==0} adjValue={adjustAmount} onAdjChange={v=>{setAdjustLabel('端数調整');setAdjustAmount(v);}} onApply={(target,diff,label)=>{setAdjustLabel('端数調整');setAdjustAmount(String(diff));}} onReset={()=>{setAdjustAmount('');setAdjustLabel('');}}/>
+          <RoundingAdjust grandTotal={sub} taxFn={TAX_ROUND} target={adjTarget} hasAdj={adj!==0} adjValue={adjustAmount} onAdjChange={(v,t)=>{setAdjustLabel('端数調整');setAdjustAmount(v);setAdjTarget(t||0);}} onApply={(target,diff,label)=>{setAdjustLabel('端数調整');setAdjustAmount(String(diff));setAdjTarget(0);}} onReset={()=>{setAdjustAmount('');setAdjustLabel('');setAdjTarget(0);}}/>
           <button onClick={()=>setShowPdf(true)} style={{background:'#fff',color:C.navy,border:'none',borderRadius:8,padding:'10px 18px',fontSize:13,fontWeight:700,cursor:'pointer'}}>📄 PDF出力</button>
 
         </div>
@@ -5098,6 +5126,7 @@ function IronPage(){
   const [subject, setSubject] = useState('');
   const [adjustLabel, setAdjustLabel] = useState('');
   const [adjustAmount, setAdjustAmount] = useState('');
+  const [adjTarget, setAdjTarget] = useState(0); // 「税込合計を指定」の目標額
   const filtered = IRON_DATA.filter(d=>{
     const matchCat = !selCat || d.cat === selCat;
     const q = search.trim().toLowerCase();
@@ -5125,7 +5154,7 @@ function IronPage(){
   const sub = lines.reduce((a,l)=>a+lineTotal(l),0);
   const adj = parseInt(adjustAmount)||0;
   const subAdj = sub + adj;
-  const tax = Math.round(subAdj*0.1);
+  const tax = taxFor(subAdj,adjTarget,TAX_ROUND);
   const total = subAdj + tax;
 
   const inpStyle = {width:'100%',background:'#f8fafd',border:'1.5px solid var(--border)',borderRadius:'var(--radius)',padding:'8px 12px',fontSize:13,color:'var(--text)'};
@@ -5296,11 +5325,13 @@ function IronPage(){
 
               <RoundingAdjust
                 grandTotal={sub}
+                taxFn={TAX_ROUND}
+                target={adjTarget}
                 hasAdj={adj!==0}
                 adjValue={adjustAmount}
-                onAdjChange={v=>{setAdjustLabel('端数値引き');setAdjustAmount(v);}}
-                onApply={(target,diff,label)=>{setAdjustLabel('端数値引き');setAdjustAmount(String(diff));}}
-                onReset={()=>{setAdjustLabel('');setAdjustAmount('');}}
+                onAdjChange={(v,t)=>{setAdjustLabel('端数値引き');setAdjustAmount(v);setAdjTarget(t||0);}}
+                onApply={(target,diff,label)=>{setAdjustLabel('端数値引き');setAdjustAmount(String(diff));setAdjTarget(0);}}
+                onReset={()=>{setAdjustLabel('');setAdjustAmount('');setAdjTarget(0);}}
               />
               <button disabled={lines.length===0}
                 onClick={()=>setShowPdf(true)}
@@ -5509,6 +5540,7 @@ function CurtainPage(){
   const [genbaDays,setGenbaDays]=useState(1);
   const [adjustLabel,setAdjustLabel]=useState('');
   const [adjustAmount,setAdjustAmount]=useState('');
+  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
   const ironFiltered=IRON_DATA.filter(d=>{
     const matchCat=!ironCat||d.cat===ironCat;
     const q=ironSearch.trim().toLowerCase();
@@ -5539,7 +5571,7 @@ function CurtainPage(){
   const adj        = parseInt(adjustAmount)||0;
   const preSub     = baseTotal+unsohi+fukushizai+shokeihi;
   const subTotal   = preSub + adj;
-  const tax        = Math.round(subTotal*0.10);
+  const tax        = taxFor(subTotal,adjTarget,TAX_ROUND);
   const grandTotal = subTotal + tax;
 
   const inp={width:'100%',background:'#f8fafd',border:'1.5px solid var(--border)',borderRadius:'var(--radius)',padding:'8px 11px',fontSize:13,color:'var(--text)'};
@@ -5778,11 +5810,13 @@ function CurtainPage(){
 
               <RoundingAdjust
                 grandTotal={preSub}
+                taxFn={TAX_ROUND}
+                target={adjTarget}
                 hasAdj={adj!==0}
                 adjValue={adjustAmount}
-                onAdjChange={v=>{setAdjustLabel('端数値引き');setAdjustAmount(v);}}
-                onApply={(target,diff,label)=>{setAdjustLabel('端数値引き');setAdjustAmount(String(diff));}}
-                onReset={()=>{setAdjustLabel('');setAdjustAmount('');}}
+                onAdjChange={(v,t)=>{setAdjustLabel('端数値引き');setAdjustAmount(v);setAdjTarget(t||0);}}
+                onApply={(target,diff,label)=>{setAdjustLabel('端数値引き');setAdjustAmount(String(diff));setAdjTarget(0);}}
+                onReset={()=>{setAdjustLabel('');setAdjustAmount('');setAdjTarget(0);}}
               />
               <button onClick={()=>setShowPdf(true)}
                 disabled={grandTotal===0}
@@ -5841,6 +5875,7 @@ function PawloPage({ addActivity }){
   const [optYoko,setOptYoko]=useState(0);     // 横幕（間）
   const [adjustLabel,setAdjustLabel]=useState('特別値引き');
   const [adjustAmount,setAdjustAmount]=useState('');
+  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
   const [note,setNote]=useState('');
   const [showPdf,setShowPdf]=useState(false);
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
@@ -5871,7 +5906,7 @@ function PawloPage({ addActivity }){
   const optTotal = optLetterCost+optWeightCost+optYokoCost;
   const adjust = parseInt(adjustAmount)||0;
   const sub = itemsTotal+optTotal+adjust;
-  const tax = Math.floor(sub*0.1);
+  const tax = taxFor(sub,adjTarget,TAX_FLOOR);
   const total = sub+tax;
   const pdfLines = cart.map(c=>({
     item:`${c.size} ${c.label}`,
@@ -5919,7 +5954,7 @@ function PawloPage({ addActivity }){
           date_str: quoteDate||new Date().toISOString().slice(0,10),
           items: cart.map(c=>({name:c.size+' '+c.label, qty:c.qty, unit:c.unit, cat:'pawlo'})),
           note: note||'',
-          snapshot: (()=>{try{return JSON.parse(JSON.stringify({cart,optLetter,optWeight,optYoko,adjust,adjustLabel,honorific,projectName,quoteDate}));}catch(e){return null;}})(),
+          snapshot: (()=>{try{return JSON.parse(JSON.stringify({cart,optLetter,optWeight,optYoko,adjust,targetTotal:adjTarget||0,adjustLabel,honorific,projectName,quoteDate}));}catch(e){return null;}})(),
         }).select('id').single();
         if(error){ alert('保存エラー: '+error.message); return false; }
         if(pdfBlob && inserted?.id){
@@ -6097,12 +6132,14 @@ function PawloPage({ addActivity }){
 
             {!canQuote&&<div style={{fontSize:10,color:C.textMuted,marginTop:8,textAlign:'center'}}>宛名の入力と商品の追加が必要です</div>}
             {canQuote&&<RoundingAdjust
-              grandTotal={total}
+              grandTotal={itemsTotal+optTotal}
+              taxFn={TAX_FLOOR}
+              target={adjTarget}
               hasAdj={adjust!==0}
               adjValue={adjustAmount}
-              onAdjChange={v=>setAdjustAmount(v)}
-              onApply={(target,diff,label)=>setAdjustAmount(String(diff))}
-              onReset={()=>setAdjustAmount('')}
+              onAdjChange={(v,t)=>{setAdjustAmount(v);setAdjTarget(t||0);}}
+              onApply={(target,diff,label)=>{setAdjustAmount(String(diff));setAdjTarget(0);}}
+              onReset={()=>{setAdjustAmount('');setAdjTarget(0);}}
             />}
             <div style={{marginTop:10,fontSize:10,color:C.amber,lineHeight:1.6}}>※ 文字入れは楷書体なら無料 ／ カラーは要相談</div>
           </Card>
@@ -6127,22 +6164,25 @@ function calcHours(start, end){
 // 採番カウンター（セッション内）
 let quoteCounter = 588;
 function genId(prefix){ return `#${new Date().getFullYear()}-${String(quoteCounter++).padStart(4,'0')}`; }
-function RoundingAdjust({grandTotal,onApply,onReset,hasAdj,adjValue,onAdjChange}){
+// 端数値引き。grandTotal は「値引き前の税抜小計」。値引き額は税抜で、明細に1行で出る。
+// taxFn はそのページの税の計算、target は「税込合計を指定」で決めた目標額（手で値引き額を変えると 0 に戻る）
+// onAdjChange(値引き額, 目標額) … 目標額は「税込合計を指定」で適用したときだけ渡す
+function RoundingAdjust({grandTotal,onApply,onReset,hasAdj,adjValue,onAdjChange,taxFn=TAX_FLOOR,target=0}){
   const [mode,setMode]=useState('manual');
   const [targetVal,setTargetVal]=useState('');
   if(grandTotal===0) return null;
   const adj=parseInt(adjValue)||0;
   const subAfter=grandTotal+adj;
-  const taxAfter=Math.floor(subAfter*0.1);
+  const taxAfter=taxFor(subAfter,target,taxFn);
   const totalAfter=subAfter+taxAfter;
   function applyTarget(){
     const t=parseInt(targetVal);
     if(isNaN(t)||t<=0)return;
-    const te=Math.round(t/1.1);
-    onAdjChange(String(te-grandTotal));
+    const te=exclForTarget(t,taxFn);
+    onAdjChange(String(te-grandTotal),t);
     setMode('manual');
   }
-  const taxInclNow=grandTotal+Math.floor(grandTotal*0.1);
+  const taxInclNow=grandTotal+taxFn(grandTotal);
   const inp={flex:1,background:'rgba(255,255,255,0.15)',border:'1px solid rgba(255,255,255,0.4)',borderRadius:5,padding:'7px 10px',fontSize:14,fontWeight:700,color:'#fff',outline:'none',textAlign:'right',fontFamily:'inherit'};
   return(
     <div style={{background:'#1a3a6b',borderRadius:8,padding:'12px',marginBottom:8}}>
@@ -6159,7 +6199,7 @@ function RoundingAdjust({grandTotal,onApply,onReset,hasAdj,adjValue,onAdjChange}
       </div>
       {mode==='manual'&&(
         <div>
-          <div style={{fontSize:10,color:'rgba(255,255,255,0.6)',marginBottom:5}}>値引き額（マイナスで入力）</div>
+          <div style={{fontSize:10,color:'rgba(255,255,255,0.6)',marginBottom:5}}>値引き額（税抜・マイナスで入力）</div>
           <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:8}}>
             <input type="number" value={adjValue} onChange={ev=>onAdjChange(ev.target.value)} placeholder="-555" style={inp}/>
             <span style={{fontSize:11,color:'rgba(255,255,255,0.7)',whiteSpace:'nowrap'}}>円</span>
@@ -6186,7 +6226,7 @@ function RoundingAdjust({grandTotal,onApply,onReset,hasAdj,adjValue,onAdjChange}
           </div>
           {targetVal&&parseInt(targetVal)>0&&(function(){
             const t=parseInt(targetVal);
-            const te=Math.round(t/1.1);
+            const te=exclForTarget(t,taxFn);
             const d=te-grandTotal;
             return(
               <div style={{background:'rgba(255,255,255,0.08)',borderRadius:5,padding:'7px 10px',fontSize:10,color:'rgba(255,255,255,0.8)'}}>
@@ -6408,7 +6448,7 @@ function docToInvoiceLines(doc){
     const unitW=String(it.qty||'').replace(/[\d.\s,]/g,'')||'式';
     if(name&&isFinite(price))L.push({name,detail:String(it.detail||it.spec||''),qty:String(qty),unit:unitW,price:String(Math.round(price))});
   });
-  const sub=Math.round((Number(doc.total_amount)||0)/1.1);
+  const sub=exclForTarget(Number(doc.total_amount)||0,TAX_ROUND); // 見積の税込合計がそのまま請求額になる税抜
   const sumL=L.reduce((s,l)=>s+Number(l.qty)*Number(l.price),0);
   let out=L;
   if(!L.length)out=[{name:(doc.project_name||'工事・製作')+'',detail:'御見積書（'+(doc.date_str||String(doc.created_at||'').slice(0,10))+'）のとおり',qty:'1',unit:'式',price:String(sub)}];
@@ -6429,7 +6469,7 @@ function InvoiceFromDocModal({doc,editInvoice,onClose,onDone}){
   const num=v=>{const n=Number(String(v||'').replace(/[^\d.\-]/g,''));return isFinite(n)?n:0;};
   const amt=l=>Math.round(num(l.qty)*num(l.price));
   const subTotal=lines.reduce((s,l)=>s+amt(l),0);
-  const tax=Math.round(subTotal*0.1);
+  const tax=taxFor(subTotal,Number(doc.total_amount)||0,TAX_ROUND); // 明細が元の見積のままなら、元の税込合計どおりにする
   const total=subTotal+tax;
   const upd=(id,k,v)=>setLines(p=>p.map(l=>l.id===id?{...l,[k]:v}:l));
   const mv=(ix,d)=>setLines(p=>{const a=[...p];const j=ix+d;if(j<0||j>=a.length)return p;[a[ix],a[j]]=[a[j],a[ix]];return a;});
@@ -6577,7 +6617,7 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
     <>
     {showPdfView && doc.doc_type==='fabric_estimate' && doc.snapshot && (
       <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType="estimate">
-        <FabricPrintContent results={doc.snapshot.results||[]} extraItems={doc.snapshot.extraItems||[]} adjust={doc.snapshot.adjust} customer={doc.snapshot.customer} subject={doc.snapshot.subject} honorific={doc.snapshot.honorific} billNote={doc.snapshot.billNote}/>
+        <FabricPrintContent results={doc.snapshot.results||[]} extraItems={doc.snapshot.extraItems||[]} adjust={doc.snapshot.adjust} adjustBasis={doc.snapshot.adjustBasis||''} targetTotal={doc.snapshot.targetTotal||0} customer={doc.snapshot.customer} subject={doc.snapshot.subject} honorific={doc.snapshot.honorific} billNote={doc.snapshot.billNote}/>
       </PrintModal>
     )}
     {showPdfView && doc.doc_type==='awning_estimate' && doc.snapshot && doc.snapshot.result && (
