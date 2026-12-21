@@ -1045,6 +1045,98 @@ function diffDocItems(oldItems,newItems){
 }
 function diffFields(pairs){ const out=[]; pairs.forEach(([label,o,n])=>{ const a=(o==null?'':String(o)); const b=(n==null?'':String(n)); if(a!==b) out.push(label+'：'+(a||'（空）')+'→'+(b||'（空）')); }); return out; }
 
+// ===== 発行済み見積の編集（版を残す・2026-12-21） =====
+// 編集して発行すると、新しい documents の行（新しい版）を作る。前の版の行とPDFはそのまま残し、
+// document_logs に「再発行」（doc_id＝前の版、new_doc_id＝新しい版）を記録して版のつながりにする。
+function docCanEdit(doc){
+  if(!doc||doc.deleted_at) return false;
+  const t=doc.doc_type, s=doc.snapshot||null, it=Array.isArray(doc.items)?doc.items:[];
+  if(t==='lease_estimate'||t==='lease_invoice') return it.length>0;
+  if(t==='estimate'||t==='invoice') return it.length>0&&!(s&&s.invLines)&&it.some(x=>x&&(x.cat||x.type==='divider'));
+  if(t==='fabric_estimate') return !!(s&&Array.isArray(s.results)&&s.results.length);
+  if(t==='awning_estimate') return !!(s&&s.result);
+  if(t==='pawlo_estimate') return !!(s&&Array.isArray(s.cart));
+  if(t==='free_estimate') return !!((s&&Array.isArray(s.lines))||it.length>0);
+  if(t==='iron_estimate') return !!(s&&Array.isArray(s.lines));
+  if(t==='curtain_estimate') return !!(s&&s.v);
+  return false;
+}
+function EditDocBanner({doc,onCancel}){
+  if(!doc) return null;
+  const d=String(doc.created_at||'').slice(0,10).replace(/-/g,'/');
+  return(
+    <div style={{background:'#fffbe6',border:'2px solid #f59e0b',borderRadius:10,padding:'8px 14px',marginBottom:14,display:'flex',alignItems:'center',gap:10,fontSize:13,color:'#92400e',fontWeight:700,flexWrap:'wrap'}}>
+      <span>✏️ 「{doc.customer_name||'—'}」の見積書{d?'（'+d+' 発行）':''}を編集中です。発行すると新しい版になり、前の版とPDFは履歴に残ります。</span>
+      <button onClick={onCancel} style={{marginLeft:'auto',padding:'4px 14px',border:'1.5px solid #92400e',borderRadius:6,background:'transparent',color:'#92400e',fontSize:12,fontWeight:700,cursor:'pointer'}}>✕ 編集をやめる</button>
+    </div>
+  );
+}
+async function logReissue(oldDoc,newId,o){
+  if(!oldDoc) return;
+  const norm=a=>(Array.isArray(a)?a:[]).map(x=>(x&&x.type!=='divider'&&!x.name&&x.item)?{...x,name:x.item}:x);
+  const ch=[...diffFields([['顧客名',oldDoc.customer_name,o.customer],['件名',oldDoc.project_name,o.subject],['備考',oldDoc.note,o.note],['合計金額（税込）',oldDoc.total_amount,o.total]]), ...diffDocItems(norm(oldDoc.items),norm(o.items))];
+  if(!ch.length) ch.push('内容は変えずに新しい版として発行');
+  await writeDocLog({docId:oldDoc.id,newDocId:newId,action:'再発行',label:((o.customer||'')+' '+(o.subject||'')).trim(),changes:ch});
+}
+// 版のつながり（document_logs の「再発行」）を読む。newer[id]＝その見積の次の版の id、older[id]＝前の版の id
+async function loadDocVersions(){
+  try{
+    const {data}=await supabase.from('document_logs').select('doc_id,new_doc_id,created_at').eq('action','再発行').not('new_doc_id','is',null);
+    const newer={},older={};
+    (data||[]).forEach(r=>{ if(r.doc_id&&r.new_doc_id){ newer[r.doc_id]=r.new_doc_id; older[r.new_doc_id]=r.doc_id; } });
+    return {newer,older};
+  }catch(e){ return {newer:{},older:{}}; }
+}
+function VersionBadge({id,ver}){
+  if(!ver||!id) return null;
+  if(ver.newer[id]) return <span title="この見積は作り直されています。新しい版が履歴にあります" style={{fontSize:10,fontWeight:700,padding:'1px 6px',borderRadius:4,background:'#f1f5f9',color:'#64748b',border:'1px solid #cbd5e1',marginLeft:6,whiteSpace:'nowrap'}}>新しい版あり</span>;
+  if(ver.older[id]) return <span title="前の版から作り直した見積です" style={{fontSize:10,fontWeight:700,padding:'1px 6px',borderRadius:4,background:'#ecfdf5',color:'#047857',border:'1px solid #a7f3d0',marginLeft:6,whiteSpace:'nowrap'}}>改訂版</span>;
+  return null;
+}
+// 生地見積：保存された内容（snapshot）から画面の状態を作る
+function fabricStateFromDoc(doc){
+  const s=doc&&doc.doc_type==='fabric_estimate'&&doc.snapshot;
+  if(!s||!Array.isArray(s.results)||!s.results.length) return null;
+  const now=Date.now();
+  const cart=s.results.map((r,i)=>({...r,cartId:r.cartId||('fab_'+now+'_'+i),label:r.label||r.itemName||'生地'}));
+  const extraItems=(Array.isArray(s.extraItems)?s.extraItems:[]).map((it,i)=>({id:it.id||('ex_'+now+'_'+i),name:it.name||'',detail:it.detail||'',amount:it.amount==null?'':String(it.amount)}));
+  let adjust=Number(s.adjust)||0, target=Number(s.targetTotal)||0;
+  if(s.adjustBasis!=='excl'&&adjust!==0){
+    // 以前の見積は端数調整を税込の差額で保存している。発行した税込合計を目標額にして、税抜の値引きに直す
+    const pageSub=cart.reduce((a,r)=>a+(Number(r.sub)||0),0)+extraItems.reduce((a,it)=>a+(parseInt(it.amount)||0),0);
+    const total=Math.round(Number(doc.total_amount)||0);
+    if(total>0){ target=total; adjust=exclForTarget(total,TAX_ROUND)-pageSub; }
+  }
+  return {cart,extraItems,adjust,target,customer:s.customer!=null?s.customer:(doc.customer_name||''),subject:s.subject!=null?s.subject:(doc.project_name||''),honorific:s.honorific||'御中',billNote:s.billNote!=null?s.billNote:(doc.note||'')};
+}
+// 自由見積：snapshot があればそれを、なければ見積書の明細（文字の形）から行を作り直す
+function freeStateFromDoc(doc){
+  if(!doc||doc.doc_type!=='free_estimate') return null;
+  const s=doc.snapshot;
+  const now=Date.now();
+  if(s&&Array.isArray(s.lines)){
+    return {customer:s.customer!=null?s.customer:(doc.customer_name||''),honorific:s.honorific||'御中',subject:s.subject!=null?s.subject:(doc.project_name||''),
+      lines:s.lines.map((l,i)=>({id:'fl_'+now+'_'+i,name:l.name||'',detail:l.detail||'',qty:String(l.qty==null?'1':l.qty),unit:l.unit||'式',price:l.price==null?'':String(l.price)})),
+      adjustAmount:s.adjustAmount?String(s.adjustAmount):'',adjTarget:Number(s.adjTarget)||0,adjustLabel:s.adjustLabel||'',billNote:s.billNote!=null?s.billNote:(doc.note||''),guessed:false};
+  }
+  const it=Array.isArray(doc.items)?doc.items:[];
+  if(!it.length) return null;
+  const num=v=>{const m=String(v==null?'':v).replace(/[,，¥￥円\s]/g,'').match(/-?\d+(\.\d+)?/);return m?Number(m[0]):0;};
+  const lines=[];let adjustAmount='',adjustLabel='';
+  it.forEach((l,i)=>{
+    if(!l) return;
+    const isAdj=(l.minus||/^(端数値引き|割増)$/.test(String(l.detail||'').trim()))&&i===it.length-1;
+    if(isAdj){ adjustAmount=String(num(l.amount)); adjustLabel=(l.item&&l.item!=='端数調整')?l.item:''; return; }
+    const qs=String(l.qty==null?'':l.qty).trim();
+    const qn=qs.match(/^-?\d+(\.\d+)?/);
+    lines.push({id:'fl_'+now+'_'+i,name:l.item||l.name||'',detail:l.detail||'',qty:qn?qn[0]:'1',unit:qn?(qs.slice(qn[0].length)||'式'):'式',price:String(num(l.unit))});
+  });
+  if(!lines.length) lines.push({id:'fl_'+now,name:'',detail:'',qty:'1',unit:'式',price:''});
+  // 「税込合計を指定」の目標額は保存されていないので、発行した合計を目標額にして合計を変えない
+  const total=Math.round(Number(doc.total_amount)||0);
+  return {customer:doc.customer_name||'',honorific:'御中',subject:doc.project_name||'',lines,adjustAmount,adjTarget:total,adjustLabel,billNote:doc.note||'',guessed:true};
+}
+
 function BillHead({ title, dateLabel, subjectLabel, quoteDate, subject, addressee, staffLastName }){
   const staffName = staffLastName || currentStaffLastName();
   const fmtD=(d)=>{ if(!d) return ''; const[y,m,dd]=d.split('-'); return `${y}/${m}/${dd}`; };
@@ -1394,7 +1486,7 @@ function LoadingSheetModal({onClose,cart,customerName,customerHonorific,projectN
     </div>
   );
 }
-function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraControls, pdfName, pdfPid}){
+function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraControls, pdfName, pdfPid, issueLabel}){
   const pdfOpenedAt=React.useRef(Date.now());
   const printWithName=async()=>{
     const old=document.title;let no='';
@@ -1549,7 +1641,7 @@ function PrintModal({onClose, children, docType, onToggleDoc, onIssue, extraCont
         {onIssue && sideBtn(
           handleIssue,
           issued?'#4b5563':docType==='invoice'?'#92400e':'#1d4ed8',
-          issued?'発行済み':issuing?'保存中…':(docType==='invoice'?'請求書として発行':'見積書として発行'),
+          issued?'発行済み':issuing?'保存中…':(issueLabel||(docType==='invoice'?'請求書として発行':'見積書として発行')),
           issued?'✅':issuing?'⏳':'📤',
           issued||issuing,
           issuing?0.7:1
@@ -3296,7 +3388,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
         />
       )}
       {showPdf&&cart.length>0&&(
-      <PrintModal pdfName={customerName}
+      <PrintModal pdfName={customerName} issueLabel={editDocData?'新しい版として発行':undefined}
           onClose={()=>setShowPdf(false)}
           docType={docType}
           onToggleDoc={()=>setDocType(t=>t==='estimate'?'invoice':'estimate')}
@@ -3391,6 +3483,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
             }
             if(editDocData){
               const ch=[...diffFields([['顧客名',editDocData.customer_name,customerName],['案件名',editDocData.project_name,projectName],['日数',editDocData.days,days],['備考',editDocData.note,quoteNote],['合計金額（税込）',editDocData.total_amount,total]]), ...diffDocItems(editDocData.items,cart)];
+              if(!ch.length) ch.push('内容は変えずに新しい版として発行');
               await writeDocLog({docId:editDocData.id,newDocId:inserted?.id,action:'再発行',label:((customerName||'')+' '+(projectName||'')).trim(),changes:ch});
             }
             const isInv=docType==='invoice';
@@ -3869,26 +3962,28 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
     </div>
   );
 }
-function AwningPage({addActivity}){
-  const [clientName,  setClientName]  = useState('');
-  const [honorific,   setHonorific]   = useState('御中');
+function AwningPage({addActivity,editDocData,onEditComplete}){
+  const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&editDocData.snapshot.result)?editDocData.snapshot:null); // 編集で開いたときの元の内容
+  const _er=_ed?_ed.result:{};
+  const [clientName,  setClientName]  = useState(_ed?(_er.clientName||editDocData.customer_name||''):'');
+  const [honorific,   setHonorific]   = useState(_ed&&_er.honorific!=null?_er.honorific:'御中');
   const [quoteDate,   setQuoteDate]   = useState(new Date().toISOString().slice(0,10));
-  const [quoteNo,     setQuoteNo]     = useState('AW-' + new Date().getFullYear() + '-001');
-  const [site,        setSite]        = useState('');
-  const [wInput,      setWInput]      = useState('');   // 間口W (mm)
-  const [dInput,      setDInput]      = useState('');   // 出巾D (m)
-  const [fabricSpec,  setFabricSpec]  = useState('ストライプ（標準）');
-  const [hasTare,     setHasTare]     = useState('なし');
-  const [tareDesign,  setTareDesign]  = useState('なし');
-  const [hasRemoval,  setHasRemoval]  = useState('なし');
-  const [qty,         setQty]         = useState(1);
-  const [modePattern, setModePattern] = useState('両方'); // 手動のみ / 電手動のみ / 両方
-  const [note,        setNote]        = useState('');
-  const [result,      setResult]      = useState(null);
-  const [showPreview, setShowPreview] = useState(false);
+  const [quoteNo,     setQuoteNo]     = useState(_ed&&_er.quoteNo?_er.quoteNo:'AW-' + new Date().getFullYear() + '-001');
+  const [site,        setSite]        = useState(_ed?(_er.site||''):'');
+  const [wInput,      setWInput]      = useState(_ed&&_er.wMm!=null?String(_er.wMm):'');   // 間口W (mm)
+  const [dInput,      setDInput]      = useState(_ed&&_er.dM!=null?String(_er.dM):'');   // 出巾D (m)
+  const [fabricSpec,  setFabricSpec]  = useState(_ed&&_er.fabricSpec?_er.fabricSpec:'ストライプ（標準）');
+  const [hasTare,     setHasTare]     = useState(_ed&&_er.hasTare?_er.hasTare:'なし');
+  const [tareDesign,  setTareDesign]  = useState(_ed&&_er.tareDesign?_er.tareDesign:'なし');
+  const [hasRemoval,  setHasRemoval]  = useState(_ed&&_er.hasRemoval?_er.hasRemoval:'なし');
+  const [qty,         setQty]         = useState(_ed?(Number(_ed.qty)||1):1);
+  const [modePattern, setModePattern] = useState(_ed&&_er.modePattern?_er.modePattern:'両方'); // 手動のみ / 電手動のみ / 両方
+  const [note,        setNote]        = useState(_ed?(_er.note||''):'');
+  const [result,      setResult]      = useState(_ed?_er:null);
+  const [showPreview, setShowPreview] = useState(!!_ed);
   const [showAwningPdf, setShowAwningPdf] = useState(false);
-  const [pdfMode, setPdfMode] = useState('手動');       // PDF帳票の方式（手動/電手動）
-  const [discount, setDiscount] = useState('');          // 特別値引き（税込目標額）
+  const [pdfMode, setPdfMode] = useState(_ed&&_ed.mode?_ed.mode:'手動');       // PDF帳票の方式（手動/電手動）
+  const [discount, setDiscount] = useState(_ed&&_ed.discount?String(_ed.discount):'');          // 特別値引き（税込目標額）
   const [awningAdjInput,setAwningAdjInput]=useState(''); // 端数調整入力欄
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
@@ -3987,6 +4082,7 @@ function AwningPage({addActivity}){
 
   return(
     <div className="fade-in" style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
+      <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
 
       {warnOversize && !warnConfirmed && (
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.45)',zIndex:999,display:'flex',alignItems:'center',justifyContent:'center'}}>
@@ -4036,7 +4132,7 @@ function AwningPage({addActivity}){
           <Card>
             <SectionLabel>見積書情報</SectionLabel>
             <div style={{display:'flex',flexDirection:'column',gap:10}}>
-              <div>{lbl('宛名',true)}<CustomerPickBox compact value={clientName} onChange={setClientName} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={clientName} state={quoteLink} onState={setQuoteLink}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox></div>
+              <div>{lbl('宛名',true)}<CustomerPickBox compact value={clientName} onChange={setClientName} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={clientName} state={quoteLink} onState={setQuoteLink} initPid={editDocData?.project_id||''} reissue={!!editDocData}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox></div>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
                 <div>{lbl('見積日')}<input type="date" style={inp} value={quoteDate} onChange={e=>setQuoteDate(e.target.value)}/></div>
                 <div>{lbl('見積番号')}<input style={inp} value={quoteNo} onChange={e=>setQuoteNo(e.target.value)}/></div>
@@ -4162,7 +4258,7 @@ function AwningPage({addActivity}){
           ):(
             <>
             {showAwningPdf&&(
-              <PrintModal pdfName={clientName} onClose={()=>setShowAwningPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+              <PrintModal pdfName={clientName} onClose={()=>setShowAwningPdf(false)} docType="estimate" issueLabel={editDocData?'新しい版として発行':undefined} onIssue={async (pdfBlob)=>{
                 const calc=(pdfMode==='電手動'?result.elecCalc:result.manualCalc)||result.manualCalc||result.elecCalc;
                 const usedMode=(pdfMode==='電手動'&&result.elecCalc)||!result.manualCalc?'電手動':'手動';
                 const dsc=discount?parseInt(discount):0;
@@ -4183,6 +4279,7 @@ function AwningPage({addActivity}){
                   snapshot: (()=>{try{return JSON.parse(JSON.stringify({result,qty,mode:pdfMode,discount:dsc}));}catch(e){return null;}})(),
                 }).select('id').single();
                 if(error){ alert('保存エラー: '+error.message); return false; }
+                if(editDocData) await logReissue(editDocData,inserted?.id,{customer:result.clientName||'',subject:(result.site||'')||'オーニング見積もり',note:result.note||'',total:grand,items:[{name:(result.spec?.label||'オーニング')+(usedMode==='電手動'?'（電手動）':'（手動）'), qty:qty}]});
                 if(pdfBlob && inserted?.id){
                   const fileName = `${inserted.id}.pdf`;
                   const { error: upErr } = await supabase.storage.from('documents').upload(fileName, pdfBlob, { contentType:'application/pdf', upsert:true });
@@ -4585,18 +4682,19 @@ function CustomerPickBox({value,onChange,info,onInfo,children,compact,side,input
   );
 }
 
-function FabricPage(){
+function FabricPage({editDocData,onEditComplete}){
+  const [_ed]=useState(()=>fabricStateFromDoc(editDocData)); // 編集で開いたときの元の内容
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
-  const [cart,setCart]=useState([]); // [{...result, cartId, label}]
-  const [fabricAdjust,setFabricAdjust]=useState(''); // 端数値引き（税抜）
-  const [fabTarget,setFabTarget]=useState(0);         // 「税込合計を指定」で決めた目標額
+  const [cart,setCart]=useState(_ed?_ed.cart:[]); // [{...result, cartId, label}]
+  const [fabricAdjust,setFabricAdjust]=useState(_ed&&_ed.adjust?String(_ed.adjust):''); // 端数値引き（税抜）
+  const [fabTarget,setFabTarget]=useState(_ed?_ed.target:0);         // 「税込合計を指定」で決めた目標額
   const [showFabricPdf,setShowFabricPdf]=useState(false);
-  const [fabCustomer,setFabCustomer]=useState('');
+  const [fabCustomer,setFabCustomer]=useState(_ed?_ed.customer:'');
   const [fabCustInfo,setFabCustInfo]=useState({});
-  const [fabHonorific,setFabHonorific]=useState('御中');
-  const [fabSubject,setFabSubject]=useState('');
-  const [fabBillNote,setFabBillNote]=useState('');
+  const [fabHonorific,setFabHonorific]=useState(_ed?_ed.honorific:'御中');
+  const [fabSubject,setFabSubject]=useState(_ed?_ed.subject:'');
+  const [fabBillNote,setFabBillNote]=useState(_ed?_ed.billNote:'');
 
   const [step,setStep]=useState('type');
   const [estType,setEstType]=useState(null);
@@ -4684,7 +4782,7 @@ function FabricPage(){
   };
 
   const removeFromCart=(id)=>setCart(prev=>prev.filter(r=>r.cartId!==id));
-  const [extraItems,setExtraItems]=useState([]);
+  const [extraItems,setExtraItems]=useState(_ed?_ed.extraItems:[]);
   const addExtraItem=()=>setExtraItems(prev=>[...prev,{id:'ex_'+Date.now(),name:'',detail:'',amount:''}]);
   const updateExtraItem=(id,key,val)=>setExtraItems(prev=>prev.map(it=>it.id===id?{...it,[key]:val}:it));
   const removeExtraItem=(id)=>setExtraItems(prev=>prev.filter(it=>it.id!==id));
@@ -4698,11 +4796,12 @@ function FabricPage(){
   return(
     <div>
     {showFabricPdf&&cart.length>0&&(
-      <PrintModal pdfName={fabCustomer}
+      <PrintModal pdfName={fabCustomer} issueLabel={editDocData?'新しい版として発行':undefined}
         onClose={()=>setShowFabricPdf(false)}
         docType="estimate"
         onIssue={async (pdfBlob)=>{
           const {data:{user:u}} = await supabase.auth.getUser();
+          const newItems=cart.map(r=>({name:r.label||r.itemName||'生地', qty:r.fabricQty||1, cat:'fabric'}));
           const {data:inserted, error} = await supabase.from('documents').insert({
             doc_type: 'fabric_estimate',
             created_by: u?.id||null,
@@ -4711,11 +4810,12 @@ function FabricPage(){
             project_name: fabSubject||'',
             total_amount: cartTotal,
             date_str: new Date().toISOString().slice(0,10),
-            items: cart.map(r=>({name:r.label||r.itemName||'生地', qty:r.fabricQty||1, cat:'fabric'})),
+            items: newItems,
             note: fabBillNote||'',
             snapshot: (()=>{try{return JSON.parse(JSON.stringify({results:cart,extraItems,adjust:fabAdj,adjustBasis:'excl',targetTotal:fabTarget||0,customer:fabCustomer,subject:fabSubject,honorific:fabHonorific,billNote:fabBillNote}));}catch(e){return null;}})(),
           }).select('id').single();
           if(error){ alert('保存エラー: '+error.message); return false; }
+          if(editDocData) await logReissue(editDocData,inserted?.id,{customer:fabCustomer,subject:fabSubject,note:fabBillNote,total:cartTotal,items:newItems});
           if(pdfBlob && inserted?.id){
             const fileName = `${inserted.id}.pdf`;
             const { error: upErr } = await supabase.storage
@@ -4741,7 +4841,8 @@ function FabricPage(){
         <div style={{width:38,height:38,background:C.navy,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>🧵</div>
         <div><h1 style={{fontSize:22,fontWeight:900,color:C.navy}}>生地・カバー見積もりAI</h1><p style={{fontSize:12,color:C.textSub}}>複数の生地をまとめて1枚の見積書に出力できます</p></div>
       </div>
-      <CustomerPickBox value={fabCustomer} onChange={setFabCustomer} info={fabCustInfo} onInfo={setFabCustInfo}><QuoteLinkBox light customer={fabCustomer} state={quoteLink} onState={setQuoteLink}/></CustomerPickBox>
+      <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
+      <CustomerPickBox value={fabCustomer} onChange={setFabCustomer} info={fabCustInfo} onInfo={setFabCustInfo}><QuoteLinkBox light customer={fabCustomer} state={quoteLink} onState={setQuoteLink} initPid={editDocData?.project_id||''} reissue={!!editDocData}/></CustomerPickBox>
 
       {cart.length>0&&(
         <div style={{background:'linear-gradient(90deg,#0f2a5c,#1e4db7)',borderRadius:12,padding:'14px 18px',marginBottom:16,display:'flex',alignItems:'center',gap:16,flexWrap:'wrap'}}>
@@ -5002,15 +5103,16 @@ function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,
   );
 }
 
-function FreePage(){
-  const [customer,setCustomer]=useState('');
-  const [honorific,setHonorific]=useState('御中');
-  const [subject,setSubject]=useState('');
-  const [lines,setLines]=useState([{id:'fl_'+Date.now(),name:'',detail:'',qty:'1',unit:'式',price:''}]);
-  const [adjustAmount,setAdjustAmount]=useState('');
-  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
-  const [adjustLabel,setAdjustLabel]=useState('');
-  const [billNote,setBillNote]=useState('');
+function FreePage({editDocData,onEditComplete}){
+  const [_ed]=useState(()=>freeStateFromDoc(editDocData)); // 編集で開いたときの元の内容
+  const [customer,setCustomer]=useState(_ed?_ed.customer:'');
+  const [honorific,setHonorific]=useState(_ed?_ed.honorific:'御中');
+  const [subject,setSubject]=useState(_ed?_ed.subject:'');
+  const [lines,setLines]=useState(_ed?_ed.lines:[{id:'fl_'+Date.now(),name:'',detail:'',qty:'1',unit:'式',price:''}]);
+  const [adjustAmount,setAdjustAmount]=useState(_ed?_ed.adjustAmount:'');
+  const [adjTarget,setAdjTarget]=useState(_ed?_ed.adjTarget:0); // 「税込合計を指定」の目標額
+  const [adjustLabel,setAdjustLabel]=useState(_ed?_ed.adjustLabel:'');
+  const [billNote,setBillNote]=useState(_ed?_ed.billNote:'');
   const [showPdf,setShowPdf]=useState(false);
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
@@ -5036,7 +5138,7 @@ function FreePage(){
   return (
     <div style={{maxWidth:900,margin:'0 auto',padding:'24px 20px'}}>
       {showPdf&&(
-        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)} onIssue={async (pdfBlob)=>{
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)} issueLabel={editDocData?'新しい版として発行':undefined} onIssue={async (pdfBlob)=>{
           const {data:{user:u}} = await supabase.auth.getUser();
           const {data:inserted, error} = await supabase.from('documents').insert({
             doc_type: 'free_estimate',
@@ -5048,8 +5150,10 @@ function FreePage(){
             date_str: today,
             items: pdfLines,
             note: billNote||'',
+            snapshot: {customer,honorific,subject,billNote,adjustAmount:adj,adjTarget:adjTarget||0,adjustLabel,lines:lines.map(l=>({name:l.name,detail:l.detail||'',qty:l.qty,unit:l.unit,price:l.price}))},
           }).select('id').single();
           if(error){ alert('保存エラー: '+error.message); return false; }
+          if(editDocData) await logReissue(editDocData,inserted?.id,{customer,subject,note:billNote,total,items:pdfLines});
           if(pdfBlob && inserted?.id){
             const fileName = `${inserted.id}.pdf`;
             const { error: upErr } = await supabase.storage.from('documents').upload(fileName, pdfBlob, { contentType:'application/pdf', upsert:true });
@@ -5069,10 +5173,12 @@ function FreePage(){
       <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 自由見積もり</div>
       <h1 style={{fontSize:22,fontWeight:900,color:C.navy,marginBottom:6}}>自由見積もり</h1>
       <p style={{fontSize:13,color:C.textSub,marginBottom:20}}>項目・数量・単価を自由に入力して見積書を作成します。料金表にない工事や特殊な案件に。</p>
+      <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
+      {_ed&&_ed.guessed&&<div style={{fontSize:12,color:'#92400e',background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:8,padding:'6px 12px',marginBottom:12}}>この見積は前の見積書の明細から作り直しました。敬称（御中・様）と各行の数量・単価を確かめてから発行してください。</div>}
 
       <div style={{background:C.surface,border:'1px solid '+C.border,borderRadius:12,padding:'16px 18px',marginBottom:16}}>
         <div style={{marginBottom:12}}>
-          <div style={{fontSize:11,fontWeight:700,color:C.textMuted,marginBottom:4}}>宛名（取引先）</div><CustomerPickBox compact value={customer} onChange={setCustomer} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={customer} state={quoteLink} onState={setQuoteLink}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox>
+          <div style={{fontSize:11,fontWeight:700,color:C.textMuted,marginBottom:4}}>宛名（取引先）</div><CustomerPickBox compact value={customer} onChange={setCustomer} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={customer} state={quoteLink} onState={setQuoteLink} initPid={editDocData?.project_id||''} reissue={!!editDocData}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox>
         </div>
         <div><div style={{fontSize:11,fontWeight:700,color:C.textMuted,marginBottom:4}}>件名・備考</div><input style={inp} value={subject} onChange={ev=>setSubject(ev.target.value)} placeholder="例：○○会場 設営工事"/></div>
         <div style={{marginTop:12}}><div style={{fontSize:11,fontWeight:700,color:C.textMuted,marginBottom:4}}>備考・支払い条件（見積書下部に表示）</div><input style={inp} value={billNote} onChange={ev=>setBillNote(ev.target.value)} placeholder="例：・お支払期限：2025年3月末日　・振込先：○○銀行"/></div>
@@ -5115,18 +5221,43 @@ function FreePage(){
   );
 }
 
+// 鉄工・カーテンの見積を発行履歴に残す（2026-12-21 から。それより前は発行しても履歴に残っていなかった）
+async function issueSimpleDoc(o){
+  const {data:{user:u}} = await supabase.auth.getUser();
+  const {data:inserted, error} = await supabase.from('documents').insert({
+    doc_type:o.docType, created_by:u?.id||null, created_by_name:u?.user_metadata?.display_name||u?.email||'不明',
+    customer_name:o.customer||'', project_name:o.subject||'', total_amount:o.total,
+    date_str:new Date().toISOString().slice(0,10), items:o.items, note:o.note||'', snapshot:o.snapshot,
+  }).select('id').single();
+  if(error){ alert('保存エラー: '+error.message); return {ok:false}; }
+  if(o.pdfBlob && inserted?.id){
+    const fileName=`${inserted.id}.pdf`;
+    const {error:upErr}=await supabase.storage.from('documents').upload(fileName,o.pdfBlob,{contentType:'application/pdf',upsert:true});
+    if(!upErr){ const {data:urlData}=supabase.storage.from('documents').getPublicUrl(fileName); await supabase.from('documents').update({pdf_url:urlData?.publicUrl}).eq('id',inserted.id); }
+  }
+  if(o.oldDoc) await logReissue(o.oldDoc,inserted?.id,{customer:o.customer,subject:o.subject,note:o.note,total:o.total,items:o.items});
+  const lk=await linkQuoteToProject({customer:o.customer,custInfo:{},subject:o.subject||o.label,label:o.label,docLabel:o.docLabel,amount:o.total,docId:inserted?.id,choice:o.choice,user:u,dept:o.dept});
+  let msg='';
+  if(lk&&lk.error) msg='⚠ 案件への紐づけに失敗: '+lk.error;
+  else if(lk&&lk.pid) msg='✓ '+(lk.created?'案件 '+lk.number+' を作成し、':'案件 '+lk.number+' に')+'見積書を紐づけました';
+  return {ok:true,msg};
+}
+
 function genIronId(){ return 'iron_'+Date.now()+'_'+Math.floor(Math.random()*1000); }
 
-function IronPage(){
+function IronPage({editDocData,onEditComplete}){
+  const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&Array.isArray(editDocData.snapshot.lines))?editDocData.snapshot:null); // 編集で開いたときの元の内容
   const [selCat, setSelCat] = useState(null);
   const [search, setSearch] = useState('');
-  const [lines, setLines] = useState([]); // {id,sub,spec,delivery,qty}
+  const [lines, setLines] = useState(_ed?_ed.lines:[]); // {id,sub,spec,delivery,qty}
   const [showPdf, setShowPdf] = useState(false);
-  const [customer, setCustomer] = useState('');
-  const [subject, setSubject] = useState('');
-  const [adjustLabel, setAdjustLabel] = useState('');
-  const [adjustAmount, setAdjustAmount] = useState('');
-  const [adjTarget, setAdjTarget] = useState(0); // 「税込合計を指定」の目標額
+  const [customer, setCustomer] = useState(_ed?(_ed.customer||''):'');
+  const [subject, setSubject] = useState(_ed?(_ed.subject||''):'');
+  const [adjustLabel, setAdjustLabel] = useState(_ed?(_ed.adjustLabel||''):'');
+  const [adjustAmount, setAdjustAmount] = useState(_ed&&_ed.adjustAmount?String(_ed.adjustAmount):'');
+  const [adjTarget, setAdjTarget] = useState(_ed?(Number(_ed.adjTarget)||0):0); // 「税込合計を指定」の目標額
+  const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
+  const [quoteMsg,setQuoteMsg]=useState('');
   const filtered = IRON_DATA.filter(d=>{
     const matchCat = !selCat || d.cat === selCat;
     const q = search.trim().toLowerCase();
@@ -5162,13 +5293,21 @@ function IronPage(){
   return(
     <div>
       {showPdf&&lines.length>0&&(
-        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)}>
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)} docType="estimate" issueLabel={editDocData?'新しい版として発行':undefined} onIssue={async (pdfBlob)=>{
+          const items=lines.map(l=>({name:(l.sub||'')+' '+(l.spec||''), qty:l.qty, cat:'iron'}));
+          const r=await issueSimpleDoc({docType:'iron_estimate',customer,subject:subject||'鉄工材料',total,items,note:'',pdfBlob,oldDoc:editDocData,
+            snapshot:{customer,subject,adjustLabel,adjustAmount:adj,adjTarget:adjTarget||0,lines:lines.map(l=>({id:l.id,cat:l.cat,sub:l.sub,spec:l.spec,delivery:l.delivery,qty:l.qty}))},
+            label:'鉄工見積り',docLabel:'鉄工見積書',choice:quoteLink,dept:'鉄工部'});
+          if(r.msg) setQuoteMsg(r.msg);
+          return r.ok;
+        }}>
           <IronPrintContent lines={lines} customer={customer} subject={subject}
             unitPrice={unitPrice} lineTotal={lineTotal} sub={sub}
             adj={adj} adjLabel={adjustLabel} subAdj={subAdj} tax={tax} total={total}/>
         </PrintModal>
       )}
       <div style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
+        <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
         <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 鉄工材料見積もり</div>
         <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20}}>
           <div style={{width:38,height:38,background:'linear-gradient(135deg,#374151,#1f2937)',borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>🔩</div>
@@ -5265,6 +5404,8 @@ function IronPage(){
               <div style={{display:'grid',gap:8,marginBottom:12}}>
                 <input placeholder="宛名（会社名）" value={customer} onChange={e=>setCustomer(e.target.value)} style={{...inpStyle,fontSize:12,padding:'6px 10px'}}/>
                 <input placeholder="件名" value={subject} onChange={e=>setSubject(e.target.value)} style={{...inpStyle,fontSize:12,padding:'6px 10px'}}/>
+                <QuoteLinkBox light customer={customer} state={quoteLink} onState={setQuoteLink} dept="鉄工部" initPid={editDocData?.project_id||''} reissue={!!editDocData}/>
+                {quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green}}>{quoteMsg}</div>}
               </div>
 
               {lines.length===0?(
@@ -5525,22 +5666,26 @@ function CurtainFabricCalc({onAdd}){
   );
 }
 
-function CurtainPage(){
-  const [customer,setCustomer]=useState('');
-  const [subject,setSubject]=useState('巻き上げ式カーテン');
+function CurtainPage({editDocData,onEditComplete}){
+  const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&editDocData.snapshot.v)?editDocData.snapshot:null); // 編集で開いたときの元の内容
+  const _n=(k,d)=>_ed&&_ed[k]!=null?Number(_ed[k]):d;
+  const [customer,setCustomer]=useState(_ed?(_ed.customer||''):'');
+  const [subject,setSubject]=useState(_ed&&_ed.subject!=null?_ed.subject:'巻き上げ式カーテン');
   const [showPdf,setShowPdf]=useState(false);
-  const [piaCnt,setPiaCnt]=useState(0);
-  const [tekkoNinku,setTekkoNinku]=useState(1);
-  const [tekkoDays,setTekkoDays]=useState(1);
-  const [fabricResult,setFabricResult]=useState(null);
-  const [ironLines,setIronLines]=useState([]);
+  const [piaCnt,setPiaCnt]=useState(_n('piaCnt',0));
+  const [tekkoNinku,setTekkoNinku]=useState(_n('tekkoNinku',1));
+  const [tekkoDays,setTekkoDays]=useState(_n('tekkoDays',1));
+  const [fabricResult,setFabricResult]=useState(_ed?(_ed.fabricResult||null):null);
+  const [ironLines,setIronLines]=useState(_ed&&Array.isArray(_ed.ironLines)?_ed.ironLines:[]);
   const [ironSearch,setIronSearch]=useState('');
   const [ironCat,setIronCat]=useState(null);
-  const [genbaKinku,setGenbaKinku]=useState(1);
-  const [genbaDays,setGenbaDays]=useState(1);
-  const [adjustLabel,setAdjustLabel]=useState('');
-  const [adjustAmount,setAdjustAmount]=useState('');
-  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
+  const [genbaKinku,setGenbaKinku]=useState(_n('genbaKinku',1));
+  const [genbaDays,setGenbaDays]=useState(_n('genbaDays',1));
+  const [adjustLabel,setAdjustLabel]=useState(_ed?(_ed.adjustLabel||''):'');
+  const [adjustAmount,setAdjustAmount]=useState(_ed&&_ed.adjustAmount?String(_ed.adjustAmount):'');
+  const [adjTarget,setAdjTarget]=useState(_n('adjTarget',0)); // 「税込合計を指定」の目標額
+  const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
+  const [quoteMsg,setQuoteMsg]=useState('');
   const ironFiltered=IRON_DATA.filter(d=>{
     const matchCat=!ironCat||d.cat===ironCat;
     const q=ironSearch.trim().toLowerCase();
@@ -5587,7 +5732,19 @@ function CurtainPage(){
   return(
     <div>
       {showPdf&&(
-        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)}>
+        <PrintModal pdfName={customer} onClose={()=>setShowPdf(false)} docType="estimate" issueLabel={editDocData?'新しい版として発行':undefined} onIssue={async (pdfBlob)=>{
+          const items=[];
+          if(fabricResult) items.push({name:'生地 '+((fabricResult.fabric&&fabricResult.fabric.name)||''),qty:1,cat:'curtain'});
+          ironLines.forEach(l=>items.push({name:(l.sub||'')+' '+(l.spec||''),qty:l.qty,cat:'curtain'}));
+          if(piaCnt>0) items.push({name:'既存撤去',qty:piaCnt,cat:'curtain'});
+          items.push({name:'工場加工（鉄工）',qty:tekkoNinku*tekkoDays,cat:'curtain'});
+          items.push({name:'現場取付',qty:genbaKinku*genbaDays,cat:'curtain'});
+          const r=await issueSimpleDoc({docType:'curtain_estimate',customer,subject:subject||'巻き上げ式カーテン',total:grandTotal,items,note:'',pdfBlob,oldDoc:editDocData,
+            snapshot:{v:1,customer,subject,piaCnt,tekkoNinku,tekkoDays,fabricResult,ironLines,genbaKinku,genbaDays,adjustLabel,adjustAmount:adj,adjTarget:adjTarget||0},
+            label:'カーテン見積り',docLabel:'カーテン見積書',choice:quoteLink,dept:'テント部'});
+          if(r.msg) setQuoteMsg(r.msg);
+          return r.ok;
+        }}>
           <CurtainPrintContent
             customer={customer} subject={subject}
             piaCnt={piaCnt} piaTotal={piaTotal}
@@ -5602,6 +5759,7 @@ function CurtainPage(){
       )}
 
       <div style={{maxWidth:900,margin:'0 auto',padding:'24px 20px'}}>
+        <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
         <div style={{fontSize:12,color:'var(--text-sub)',marginBottom:6}}>ホーム › 巻き上げ式カーテン見積もり</div>
         <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20}}>
           <div style={{width:38,height:38,background:'linear-gradient(135deg,#1e4db7,#0891b2)',borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>🪟</div>
@@ -5625,6 +5783,8 @@ function CurtainPage(){
                 <input value={subject} onChange={e=>setSubject(e.target.value)} style={inp}/>
               </div>
             </div>
+            <QuoteLinkBox light customer={customer} state={quoteLink} onState={setQuoteLink} initPid={editDocData?.project_id||''} reissue={!!editDocData}/>
+            {quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}
 
             <SectionH icon="⚙️" title="ピアアクター"/>
             <div style={{background:'var(--surface)',borderRadius:10,border:'1px solid var(--border)',padding:'12px 16px'}}>
@@ -5863,20 +6023,21 @@ function CurtainPrintContent({customer,subject,piaCnt,piaTotal,tekkoNinku,tekkoD
   );
 }
 
-function PawloPage({ addActivity }){
-  const [clientName,setClientName]=useState('');
-  const [honorific,setHonorific]=useState('御中');
-  const [projectName,setProjectName]=useState('');
+function PawloPage({ addActivity, editDocData, onEditComplete }){
+  const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&Array.isArray(editDocData.snapshot.cart))?editDocData.snapshot:null); // 編集で開いたときの元の内容
+  const [clientName,setClientName]=useState(_ed?(editDocData.customer_name||''):'');
+  const [honorific,setHonorific]=useState(_ed&&_ed.honorific!=null?_ed.honorific:'御中');
+  const [projectName,setProjectName]=useState(_ed?(_ed.projectName!=null?_ed.projectName:(editDocData.project_name||'')):'');
   const [quoteDate,setQuoteDate]=useState(new Date().toISOString().slice(0,10));
-  const [selType,setSelType]=useState(PAWLO_TYPES[0].id);
-  const [cart,setCart]=useState([]);          // {key, typeId, label, size, unit, qty}
-  const [optLetter,setOptLetter]=useState(0); // 文字入れ・ロゴ数
-  const [optWeight,setOptWeight]=useState(0); // ウェイト個数
-  const [optYoko,setOptYoko]=useState(0);     // 横幕（間）
-  const [adjustLabel,setAdjustLabel]=useState('特別値引き');
-  const [adjustAmount,setAdjustAmount]=useState('');
-  const [adjTarget,setAdjTarget]=useState(0); // 「税込合計を指定」の目標額
-  const [note,setNote]=useState('');
+  const [selType,setSelType]=useState(_ed&&_ed.cart[0]&&_ed.cart[0].typeId?_ed.cart[0].typeId:PAWLO_TYPES[0].id);
+  const [cart,setCart]=useState(_ed?_ed.cart:[]);          // {key, typeId, label, size, unit, qty}
+  const [optLetter,setOptLetter]=useState(_ed?(Number(_ed.optLetter)||0):0); // 文字入れ・ロゴ数
+  const [optWeight,setOptWeight]=useState(_ed?(Number(_ed.optWeight)||0):0); // ウェイト個数
+  const [optYoko,setOptYoko]=useState(_ed?(Number(_ed.optYoko)||0):0);     // 横幕（間）
+  const [adjustLabel,setAdjustLabel]=useState(_ed&&_ed.adjustLabel?_ed.adjustLabel:'特別値引き');
+  const [adjustAmount,setAdjustAmount]=useState(_ed&&_ed.adjust?String(_ed.adjust):'');
+  const [adjTarget,setAdjTarget]=useState(_ed?(Number(_ed.targetTotal)||0):0); // 「税込合計を指定」の目標額
+  const [note,setNote]=useState(_ed?(editDocData.note||''):'');
   const [showPdf,setShowPdf]=useState(false);
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
@@ -5942,8 +6103,9 @@ function PawloPage({ addActivity }){
   return(
     <div>
     {showPdf&&(
-      <PrintModal pdfName={clientName} onClose={()=>setShowPdf(false)} docType="estimate" onIssue={async (pdfBlob)=>{
+      <PrintModal pdfName={clientName} onClose={()=>setShowPdf(false)} docType="estimate" issueLabel={editDocData?'新しい版として発行':undefined} onIssue={async (pdfBlob)=>{
         const {data:{user:u}} = await supabase.auth.getUser();
+        const newItems=cart.map(c=>({name:c.size+' '+c.label, qty:c.qty, unit:c.unit, cat:'pawlo'}));
         const {data:inserted, error} = await supabase.from('documents').insert({
           doc_type: 'pawlo_estimate',
           created_by: u?.id||null,
@@ -5952,11 +6114,12 @@ function PawloPage({ addActivity }){
           project_name: projectName||'パウロテント販売',
           total_amount: total,
           date_str: quoteDate||new Date().toISOString().slice(0,10),
-          items: cart.map(c=>({name:c.size+' '+c.label, qty:c.qty, unit:c.unit, cat:'pawlo'})),
+          items: newItems,
           note: note||'',
           snapshot: (()=>{try{return JSON.parse(JSON.stringify({cart,optLetter,optWeight,optYoko,adjust,targetTotal:adjTarget||0,adjustLabel,honorific,projectName,quoteDate}));}catch(e){return null;}})(),
         }).select('id').single();
         if(error){ alert('保存エラー: '+error.message); return false; }
+        if(editDocData) await logReissue(editDocData,inserted?.id,{customer:clientName,subject:projectName||'パウロテント販売',note,total,items:newItems});
         if(pdfBlob && inserted?.id){
           const fileName = `${inserted.id}.pdf`;
           const { error: upErr } = await supabase.storage.from('documents').upload(fileName, pdfBlob, { contentType:'application/pdf', upsert:true });
@@ -5974,6 +6137,7 @@ function PawloPage({ addActivity }){
       </PrintModal>
     )}
     <div className="fade-in" style={{maxWidth:1100,margin:'0 auto',padding:'24px 20px'}}>
+      <EditDocBanner doc={editDocData} onCancel={onEditComplete}/>
       <div style={{fontSize:12,color:C.textSub,marginBottom:8}}>見積もり › パウロテント販売見積もり</div>
       <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:20}}>
         <div style={{width:40,height:40,background:`linear-gradient(135deg,${C.navy},${C.navyLight})`,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontSize:20}}>⛺</div>
@@ -5990,7 +6154,7 @@ function PawloPage({ addActivity }){
           <Card>
             <SectionLabel>基本情報</SectionLabel>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
-              <div style={{gridColumn:'1 / -1'}}>{lbl('宛名',true)}<CustomerPickBox compact value={clientName} onChange={setClientName} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={clientName} state={quoteLink} onState={setQuoteLink}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox></div>
+              <div style={{gridColumn:'1 / -1'}}>{lbl('宛名',true)}<CustomerPickBox compact value={clientName} onChange={setClientName} info={custInfo} onInfo={setCustInfo} inputStyle={inp} side={<HonorificSelect value={honorific} onChange={setHonorific}/>}><QuoteLinkBox light customer={clientName} state={quoteLink} onState={setQuoteLink} initPid={editDocData?.project_id||''} reissue={!!editDocData}/>{quoteMsg&&<div style={{fontSize:12,fontWeight:700,color:quoteMsg.startsWith('⚠')?C.red:C.green,marginTop:6}}>{quoteMsg}</div>}</CustomerPickBox></div>
               <div>{lbl('件名')}<input style={inp} value={projectName} onChange={e=>setProjectName(e.target.value)} placeholder="例）運動会用テント"/></div>
               <div>{lbl('見積日')}<input type="date" style={inp} value={quoteDate} onChange={e=>setQuoteDate(e.target.value)}/></div>
             </div>
@@ -6540,6 +6704,9 @@ function InvoiceFromDocModal({doc,editInvoice,onClose,onDone}){
 }
 
 function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
+  const editFn=onEdit||window.__sstEditDoc;
+  const [ver,setVer]=useState(null);
+  useEffect(()=>{let on=true;loadDocVersions().then(v=>{if(on)setVer(v);});return ()=>{on=false;};},[doc.id]);
   const [editCustomer, setEditCustomer] = useState(doc.customer_name||'');
   const [editProject, setEditProject] = useState(doc.project_name||'');
   const [editNote, setEditNote] = useState(doc.note||'');
@@ -6787,8 +6954,14 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
             <button onClick={()=>setInvMode('edit')} style={{padding:'8px 16px',border:'1.5px solid #92400e',borderRadius:7,background:'#fff',color:'#92400e',fontSize:13,fontWeight:700,cursor:'pointer'}}>✏️ 日付・内容を直す</button>
           )}
           {!['invoice','lease_invoice'].includes(doc.doc_type)&&<QuoteMailButton doc={doc}/>}
-          {onEdit&&['estimate','invoice','lease_estimate','lease_invoice'].includes(doc.doc_type)&&(
-            <button onClick={()=>{onClose();onEdit(doc);}}
+          {ver&&(ver.newer[doc.id]||ver.older[doc.id])&&(
+            <div style={{flexBasis:'100%',fontSize:12,fontWeight:700,color:ver.newer[doc.id]?'#64748b':'#047857'}}>{ver.newer[doc.id]?'この見積には新しい版があります（発行履歴に「改訂版」として残っています）':'前の版から作り直した見積です（前の版も発行履歴に残っています）'}</div>
+          )}
+          {!doc.deleted_at&&!docCanEdit(doc)&&!['invoice','lease_invoice'].includes(doc.doc_type)&&(
+            <div style={{flexBasis:'100%',fontSize:12,color:C.textMuted}}>この見積は作ったときの内容が残っていないため、編集できません（PDFや合計だけが残っています）。</div>
+          )}
+          {editFn&&docCanEdit(doc)&&(
+            <button onClick={()=>{onClose();editFn(doc);}}
               style={{padding:'8px 20px',border:'1.5px solid #1e7a3d',borderRadius:7,background:'#e8f5ee',color:'#1e7a3d',fontSize:13,fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',gap:5}}>
               ✏️ 編集する
             </button>
@@ -6870,6 +7043,8 @@ function HistoryPage({onEditDoc}){
   };
 
   useEffect(()=>{ loadDocs(); },[showDel]);
+  const [ver,setVer]=useState(null);
+  useEffect(()=>{ loadDocVersions().then(setVer); },[docs.length]);
   useEffect(()=>{ (async()=>{ const {data,error}=await supabase.from('loading_sheets').select('*').order('created_at',{ascending:false}).limit(200); if(!error) setSheets(data||[]); })(); },[]);
 
   const ESTIMATE_TYPES=['estimate','fabric_estimate','awning_estimate','pawlo_estimate','free_estimate','curtain_estimate','lease_estimate','iron_estimate'];
@@ -6991,7 +7166,7 @@ function HistoryPage({onEditDoc}){
                     }}>{typeLabel(doc.doc_type)}</span>
                   </td>
                   <td style={{padding:'10px 14px',fontSize:13,fontWeight:600}}>{doc.customer_name||'—'}</td>
-                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{doc.project_name||'—'}</td>
+                  <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{doc.project_name||'—'}<VersionBadge id={doc.id} ver={ver}/></td>
                   <td style={{padding:'10px 14px',fontSize:12,color:C.textSub}}>{doc.created_by_name||'—'}</td>
                   <td style={{padding:'10px 14px',fontSize:13,fontWeight:700,color:C.navy,textAlign:'right'}}>{fmtMoney(doc.total_amount)}</td>
                   <td style={{padding:'10px 14px',textAlign:'center'}}>
@@ -7542,6 +7717,9 @@ function QuotesModal({project,user,onClose,onChange}){
   const [mainId,setMainId]=useState(project.main_doc_id||null);
   const [viewDoc,setViewDoc]=useState(null);
   const openView=async d=>{const {data,error}=await supabase.from('documents').select('*').eq('id',d.id).single();if(error){setMsg('見積書を開けません: '+error.message);return;}setViewDoc(data);};
+  const [ver,setVer]=useState(null);
+  useEffect(()=>{loadDocVersions().then(setVer);},[project.id]);
+  const openEdit=async d=>{const {data,error}=await supabase.from('documents').select('*').eq('id',d.id).single();if(error){setMsg('見積書を開けません: '+error.message);return;}if(!docCanEdit(data)){setMsg('この見積は作ったときの内容が残っていないため、編集できません');return;}onClose&&onClose();window.__sstEditDoc&&window.__sstEditDoc(data);};
   const [q,setQ]=useState(project.customer_name||'');
   const [loading,setLoading]=useState(true);
   const [msg,setMsg]=useState('');
@@ -7608,10 +7786,11 @@ function QuotesModal({project,user,onClose,onChange}){
             <div key={d.id} style={{display:'flex',alignItems:'center',gap:10,padding:'10px 10px',marginBottom:6,border:'1px solid '+(on?C.blueBorder:C.border),background:on?C.blueLight:'#fff',borderRadius:10,flexWrap:'wrap'}}>
               {linked.length>1&&<label title="この見積書の金額を案件に使う" style={{display:'flex',alignItems:'center',cursor:'pointer'}}><input type="radio" checked={!!on} onChange={()=>choose(d)}/></label>}
               {chip(d)}{i===0&&<span style={{fontSize:10,fontWeight:700,color:C.green,border:'1px solid '+C.green,borderRadius:8,padding:'0 6px'}}>最新</span>}
-              <div style={{flex:1,minWidth:160,fontSize:12,color:C.textSub}}><div style={{fontWeight:700,color:C.navy}}>{d.project_name||d.customer_name||'（名称なし）'}</div>{dateOf(d)}{d.created_by_name?'　'+d.created_by_name:''}</div>
+              <div style={{flex:1,minWidth:160,fontSize:12,color:C.textSub}}><div style={{fontWeight:700,color:C.navy}}>{d.project_name||d.customer_name||'（名称なし）'}<VersionBadge id={d.id} ver={ver}/></div>{dateOf(d)}{d.created_by_name?'　'+d.created_by_name:''}</div>
               <div style={{fontSize:15,fontWeight:800,color:C.navy,whiteSpace:'nowrap'}}>{yen(d.total_amount)}</div>
               {d.pdf_url&&<a href={d.pdf_url} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:C.blue,textDecoration:'none'}}>PDFを開く</a>}
               <button onClick={()=>openView(d)} style={{padding:'2px 10px',border:'1px solid '+C.blueBorder,background:'#fff',color:C.blue,borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>🖨️ 見る</button>
+              <button onClick={()=>openEdit(d)} title="この見積を開いて直し、新しい版として発行します" style={{padding:'2px 10px',border:'1px solid #1e7a3d',background:'#e8f5ee',color:'#1e7a3d',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>✏️ 編集</button>
               <QuoteMailButton doc={d} projectId={project.id} label="✉ 送信" style={{padding:'2px 10px',border:'1px solid #7c3aed',background:'#f5f3ff',color:'#7c3aed',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}/>
               <button onClick={()=>unlink(d)} style={{border:'none',background:'none',fontSize:12,color:C.red,cursor:'pointer',opacity:.8}}>外す</button>
             </div>);})}
@@ -8416,6 +8595,7 @@ function CustomersPage({user,setPage}){
   const [editId,setEditId]=useState(null);
   const [openId,setOpenId]=useState(null);
   const [mergeOpen,setMergeOpen]=useState(false);
+  const [quotesFor,setQuotesFor]=useState(null);
   const [filesFor,setFilesFor]=useState(null);
   const [fileMap,setFileMap]=useState({});
   const loadFileCounts=()=>{supabase.from('project_files').select('project_id').not('project_id','is',null).then(({data})=>{const m={};(data||[]).forEach(r=>{m[r.project_id]=(m[r.project_id]||0)+1;});setFileMap(m);});};
@@ -8438,7 +8618,7 @@ function CustomersPage({user,setPage}){
   const load=async()=>{
     setLoading(true);
     const a=await supabase.from('customers').select('*').order('created_at',{ascending:false});
-    const b=await supabase.from('projects').select('id,number,summary,department,status,inquiry_date,customer_id,customer_name,amount,cost');
+    const b=await supabase.from('projects').select('id,number,summary,department,status,inquiry_date,customer_id,customer_name,amount,cost,main_doc_id');
     if(a.error)setErr('データを読み込めませんでした: '+a.error.message); else {setErr('');setRows(a.data||[]);}
     setLdErr(!!a.error);
     setPjs(b.data||[]);
@@ -8570,7 +8750,7 @@ function CustomersPage({user,setPage}){
                     <td style={{...td,textAlign:'right',whiteSpace:'nowrap',background:'#fff'}}>{yen(p.amount)}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}>{p.status}</td>
                     <td style={{...td,whiteSpace:'nowrap',background:'#fff'}}><button onClick={()=>setFilesFor({col:'project_id',id:p.id,label:(p.number||'')+'　'+r.name+'　'+(p.summary||'')})} title="見積書・請求書などのファイルを添付" style={{padding:'4px 10px',border:'1px solid '+(fileMap[p.id]?C.blueBorder:C.border),background:fileMap[p.id]?C.blueLight:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:fileMap[p.id]?C.blue:C.textSub,cursor:'pointer',whiteSpace:'nowrap'}}>📎 書類{fileMap[p.id]?' '+fileMap[p.id]:''}</button><span style={{marginLeft:6}}><PjLoadingSheetButton project={{...p,customer_name:p.customer_name||r.name}}/></span></td>
-                    <td style={{...td,whiteSpace:'nowrap',background:dp?C.redLight:'#fff'}}><button onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="案件管理でこの案件の編集画面を開きます" style={{padding:'4px 10px',border:'1px solid '+C.navy,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer'}}>開く</button><button onClick={async()=>{if(await deleteProjectSafe({...p,customer_name:p.customer_name||r.name},mWho))setPjs(x=>x.filter(y=>y.id!==p.id));}} title="この案件を削除（重複の片付けなど）" style={{padding:'4px 8px',border:'none',background:'none',fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',marginLeft:2}}>削除</button></td>
+                    <td style={{...td,whiteSpace:'nowrap',background:dp?C.redLight:'#fff'}}><button onClick={()=>setQuotesFor(p)} title="この案件の見積書を見る・編集する" style={{padding:'4px 10px',border:'1px solid '+C.blueBorder,background:C.blueLight,borderRadius:6,fontSize:12,fontWeight:700,color:C.blue,cursor:'pointer',marginRight:4}}>📄 見積</button><button onClick={()=>{try{window.__pjOpen=p.id;}catch(e){}if(setPage)setPage('projects');}} title="案件管理でこの案件の編集画面を開きます" style={{padding:'4px 10px',border:'1px solid '+C.navy,background:'#fff',borderRadius:6,fontSize:12,fontWeight:700,color:C.navy,cursor:'pointer'}}>開く</button><button onClick={async()=>{if(await deleteProjectSafe({...p,customer_name:p.customer_name||r.name},mWho))setPjs(x=>x.filter(y=>y.id!==p.id));}} title="この案件を削除（重複の片付けなど）" style={{padding:'4px 8px',border:'none',background:'none',fontSize:12,fontWeight:700,color:C.red,cursor:'pointer',marginLeft:2}}>削除</button></td>
                   </tr>);})}
                 </tbody></table>}
               </div></td></tr>}
@@ -8582,6 +8762,7 @@ function CustomersPage({user,setPage}){
       </div>
       {mergeOpen&&<CustMergeModal rows={rows} pjs={pjs} onClose={()=>setMergeOpen(false)} onDone={load}/>}
       {filesFor&&<FilesModal target={filesFor} user={user} onClose={()=>setFilesFor(null)} onChange={loadFileCounts}/>}
+      {quotesFor&&<QuotesModal project={quotesFor} user={user} onClose={()=>setQuotesFor(null)} onChange={()=>{}}/>}
 
       {show&&ReactDOM.createPortal(
         <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
@@ -8802,21 +8983,23 @@ function App(){
       pawlo_estimate:'pawlo',
       free_estimate:'free',
       curtain_estimate:'curtain',
+      iron_estimate:'iron',
     };
     setEditDocData(doc);
     setPage(DOC_PAGE[doc.doc_type]||'quote');
   };
+  window.__sstEditDoc=handleEditDoc; // 案件管理・顧客管理の見積一覧からも「編集する」を使う
 
   const pages={
     dashboard:<Dashboard setPage={setPage} activityLog={activityLog} user={user}/>,
     tentdash:<TentManage setPage={setPage} user={user}/>,
-    quote:<QuotePage key={editDocData?.id||'new'} addActivity={addActivity} user={user} editDocData={editDocData} onEditComplete={()=>setEditDocData(null)}/>,
-      awning:<AwningPage addActivity={addActivity}/>,
-      fabric:<FabricPage/>,
-  free:<FreePage/>,
-    pawlo:<PawloPage addActivity={addActivity}/>,
-    curtain:<CurtainPage/>,
-    iron:<IronPage/>,
+    quote:<QuotePage key={editDocData?.id||'new'} addActivity={addActivity} user={user} editDocData={editDocData&&['lease_estimate','lease_invoice','estimate','invoice'].includes(editDocData.doc_type)?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+      awning:<AwningPage key={editDocData?.id||'new'} addActivity={addActivity} editDocData={editDocData?.doc_type==='awning_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+      fabric:<FabricPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='fabric_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+  free:<FreePage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='free_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    pawlo:<PawloPage key={editDocData?.id||'new'} addActivity={addActivity} editDocData={editDocData?.doc_type==='pawlo_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    curtain:<CurtainPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='curtain_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    iron:<IronPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='iron_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
     history:<HistoryPage onEditDoc={handleEditDoc}/>,
     mypage:<MyPage user={user}/>,
     workorder:<WorkOrderPage user={user}/>,
