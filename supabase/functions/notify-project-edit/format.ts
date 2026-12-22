@@ -65,8 +65,15 @@ export function staffText(i: Item): string {
   return "担当：" + (s || "未選択");
 }
 
+// ステータスの変更は社内LINEに流さない（2026-12-22 isseiさん決定）。キャンセル理由はステータスと一緒に変わるので同じ扱い
+// ステータスだけが変わった更新は送らない。ほかの項目も変わったときは、その項目だけを載せる
+const QUIET = new Set(["status", "cancel_reason"]);
+
 export function buildText(items: Item[], who: string): string {
-  const list = items.filter((i) => i && Array.isArray(i.changes) && i.changes.length);
+  const list = items
+    .filter((i) => i && Array.isArray(i.changes))
+    .map((i) => ({ ...i, changes: i.changes.filter((c) => c && !QUIET.has(c.field)) }))
+    .filter((i) => i.changes.length);
   if (!list.length) return "";
   const head = (i: Item) => [i.number || "", i.customer_name || "（お客様未入力）"].filter(Boolean).join("　");
   const lines: string[] = [];
