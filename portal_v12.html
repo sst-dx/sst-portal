@@ -2085,25 +2085,17 @@ const SHOW_WORKORDER=false;
 // 来客予定の「誰の来客か」（スマホ版 mobile.html の GUEST_GROUPS も同じ）
 const GUEST_GROUPS=['テント部','鉄工部','制作部','社長','その他'];
 
-function NavBar({page,setPage,user,onLogout}){
+function NavBar({page,setPage,user,onLogout,onNewQuote}){
+  // メニューは5つ＋「見積を作る」。見積の種類は「＋ 見積を作る」から選ぶ（2026-12 整理）
   const items=[
-    {key:'dashboard',label:'ダッシュボード',icon:Icon.dashboard},
-    {key:'quote',label:'リース見積もり',icon:Icon.quote},
-    {key:'free',label:'自由見積もり',icon:Icon.quote},
+    {key:'dashboard',label:'ホーム',icon:Icon.dashboard},
+    {key:'projects',label:'案件',icon:'🗂️'},
+    {key:'customers',label:'お客様',icon:'👥'},
+    {key:'history',label:'書類',icon:'🧾'},
+    {key:'numbers',label:'数字',icon:'💴'},
     ...(SHOW_WORKORDER?[{key:'workorder',label:'製作指示書',icon:'📋'}]:[]),
-    {key:'projects',label:'案件管理',icon:'🗂️'},
-    {key:'customers',label:'顧客管理',icon:'👥'},
-    {key:'sales',label:'売上管理',icon:'💴'},
-    {key:'history',label:'発行履歴',icon:'🧾'},
-    {key:'tent',label:'テント・鉄工',icon:Icon.awning,dropdown:[
-      {key:'tentdash',label:'テント・鉄工管理',icon:'📊'},
-      {key:'fabric',label:'生地・幕見積もり',icon:Icon.fabric},
-      {key:'awning',label:'オーニング見積もり',icon:Icon.awning},
-      {key:'curtain',label:'巻き上げカーテン',icon:Icon.curtain},
-      {key:'iron',label:'鉄工材料見積もり',icon:Icon.iron},
-      {key:'pawlo',label:'パウロテント販売',icon:Icon.pawlo},
-    ]},
   ];
+  const cur=['tentdash','sales'].includes(page)?'numbers':page;
   const [menuOpen,setMenuOpen]=React.useState(false);
   const [tentOpen,setTentOpen]=React.useState(false);
   const menuRef=React.useRef(null);
@@ -2191,20 +2183,20 @@ function NavBar({page,setPage,user,onLogout}){
           return(
           <button key={i.key} onClick={()=>setPage(i.key)} style={{
             background:'transparent',
-            color:page===i.key?'#fff':'rgba(255,255,255,0.58)',
+            color:cur===i.key?'#fff':'rgba(255,255,255,0.58)',
             border:'none',
-            borderBottom:page===i.key?'2px solid #fff':'2px solid transparent',
+            borderBottom:cur===i.key?'2px solid #fff':'2px solid transparent',
             borderRadius:0,
             padding:'0 clamp(6px,0.8vw,14px)',
             height:54,
-            fontSize:12,fontWeight:page===i.key?700:400,cursor:'pointer',
+            fontSize:14,fontWeight:cur===i.key?700:400,cursor:'pointer',
             display:'flex',alignItems:'center',gap:5,
             position:'relative',whiteSpace:'nowrap',
             transition:'color 0.15s',
           }}
-          onMouseOver={e=>{if(page!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.85)';}}
-          onMouseOut={e=>{if(page!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.58)';}}>
-            <span className="nav-ico" style={{opacity:page===i.key?1:0.7}}>{i.icon}</span>
+          onMouseOver={e=>{if(cur!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.85)';}}
+          onMouseOut={e=>{if(cur!==i.key)e.currentTarget.style.color='rgba(255,255,255,0.58)';}}>
+            <span className="nav-ico" style={{opacity:cur===i.key?1:0.7}}>{i.icon}</span>
             {i.label}
             {i.badge&&<span style={{
               background:i.badgeColor,color:'#fff',fontSize:8,
@@ -2216,6 +2208,7 @@ function NavBar({page,setPage,user,onLogout}){
         })}
       </div>
 
+      <button onClick={onNewQuote} title="見積の種類を選んで作ります" style={{flexShrink:0,marginRight:12,background:'#fff',color:C.navyDark,border:'none',borderRadius:8,padding:'8px 14px',fontSize:14,fontWeight:800,cursor:'pointer',whiteSpace:'nowrap'}}>＋ 見積を作る</button>
       {/* アカウントアバター＋ドロップダウン */}
       <div ref={menuRef} style={{position:'relative',flexShrink:0}}>
         <button onClick={()=>setMenuOpen(o=>!o)} style={{
@@ -2244,7 +2237,6 @@ function NavBar({page,setPage,user,onLogout}){
               <div style={{fontSize:13,fontWeight:800,color:C.navy}}>{displayName}</div>
             </div>
             {[
-              {key:'history',label:'発行履歴'},
               {key:'mypage',label:'マイページ'},
             ].map(item=>(
               <button key={item.key} onClick={()=>{setPage(item.key);setMenuOpen(false);}} style={{
@@ -2699,6 +2691,58 @@ function TeamTodo({user}){
 // 段階2：ダッシュボードの進捗カード・売上目標・上位5件
 const CANCEL_REASONS=['他社に決まった','予算・金額が合わない','納期が合わない','計画の中止・延期','連絡が取れなくなった','その他'];
 const DASH_WORKING=['対応中','見積作成済み','現場確認予定','返答待ち'];
+// 数字の内訳（案件または売上伝票の一覧）。どの数字からでも開く
+function DrillModal({d,onClose,setPage}){
+  if(!d)return null;
+  const yen=n=>'¥'+(Number(n)||0).toLocaleString('ja-JP');
+  const rows=d.rows||[];
+  const tot=rows.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  const isS=d.kind==='sales';
+  const openPj=id=>{if(!id)return;try{window.__pjOpen=id;window.__pjStatus='';window.__pjMonth='';}catch(e){}onClose();if(setPage)setPage('projects');};
+  const th={padding:'8px 10px',textAlign:'left',fontSize:12,fontWeight:800,color:C.navy,background:'#e6ecf6',whiteSpace:'nowrap'};
+  const td={padding:'8px 10px',fontSize:13,borderTop:'1px solid '+C.border,verticalAlign:'top'};
+  const md=s=>s?Number(String(s).slice(5,7))+'/'+Number(String(s).slice(8,10)):'';
+  const heads=isS?['売上日','得意先','摘要・現場','部門','金額','案件']:['案件番号','お客様','案件概要','状態','納品予定','金額'];
+  return ReactDOM.createPortal(
+    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'5vh 12px',overflowY:'auto'}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:900,boxShadow:'0 20px 60px rgba(0,0,0,.3)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:12,padding:'16px 20px',borderBottom:'1px solid '+C.border}}>
+          <div>
+            <div style={{fontSize:17,fontWeight:800,color:C.navy}}>{d.title}</div>
+            {d.sub&&<div style={{fontSize:12,color:C.textSub,marginTop:2}}>{d.sub}</div>}
+            <div style={{fontSize:13,fontWeight:700,color:C.navy,marginTop:6}}>{rows.length+'件　合計 '+yen(tot)}</div>
+          </div>
+          <button onClick={onClose} style={{border:'none',background:'none',fontSize:24,cursor:'pointer',color:C.textMuted,lineHeight:1}}>×</button>
+        </div>
+        <div style={{padding:'12px 16px 18px',overflowX:'auto'}}>
+          {rows.length===0?<div style={{padding:24,textAlign:'center',color:C.textMuted,fontSize:13}}>あてはまるものはありません</div>:
+          <table style={{width:'100%',borderCollapse:'collapse',minWidth:640}}>
+            <thead><tr>{heads.map(h=><th key={h} style={{...th,textAlign:h==='金額'?'right':'left'}}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((r,i)=>{const pid=isS?r.project_id:r.id;return(
+              <tr key={r.id||i} onClick={pid?()=>openPj(pid):undefined} title={pid?'押すと案件を開きます':undefined} style={{cursor:pid?'pointer':'default'}} onMouseOver={e=>{if(pid)e.currentTarget.style.background='#f3f6fc';}} onMouseOut={e=>{e.currentTarget.style.background='transparent';}}>
+                {isS?<>
+                  <td style={{...td,whiteSpace:'nowrap'}}>{md(r.sale_date)}</td>
+                  <td style={{...td,fontWeight:700,color:C.navy}}>{r.customer_name||'—'}</td>
+                  <td style={td}>{r.description||''}{r.site_name&&<div style={{fontSize:11,color:C.textMuted}}>{r.site_name}</div>}</td>
+                  <td style={{...td,whiteSpace:'nowrap'}}>{r.department||''}</td>
+                  <td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700}}>{yen(r.amount)}</td>
+                  <td style={{...td,whiteSpace:'nowrap',color:pid?C.blue:C.textMuted,fontWeight:700}}>{pid?'開く ›':'未紐付け'}</td>
+                </>:<>
+                  <td style={{...td,whiteSpace:'nowrap',color:C.textSub}}>{r.number||''}</td>
+                  <td style={{...td,fontWeight:700,color:C.navy}}>{r.customer_name||'—'}</td>
+                  <td style={td}>{r.summary||''}</td>
+                  <td style={td}><span style={{display:'inline-block',color:'#fff',background:STATUS_COLORS[r.status]||'#64748b',borderRadius:10,padding:'1px 8px',fontSize:12,fontWeight:700,whiteSpace:'nowrap'}}>{r.status||'—'}</span></td>
+                  <td style={{...td,whiteSpace:'nowrap'}}>{md(r.delivery_date)}</td>
+                  <td style={{...td,textAlign:'right',whiteSpace:'nowrap',fontWeight:700}}>{Number(r.amount)>0?yen(r.amount):'—'}</td>
+                </>}
+              </tr>);})}</tbody>
+          </table>}
+          {d.note&&<div style={{fontSize:11,color:C.textMuted,marginTop:8}}>{d.note}</div>}
+        </div>
+      </div>
+    </div>
+  ,document.body);
+}
 function DashProgress({pj,setPage,user,mode}){
   const now=new Date();
   const curYm=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
@@ -2710,7 +2754,8 @@ function DashProgress({pj,setPage,user,mode}){
   const [tgAll,setTgAll]=useState([]);
   const [qdocs,setQdocs]=useState([]);
   useEffect(()=>{supabase.from('documents').select('project_id,created_at').is('deleted_at',null).not('project_id','is',null).then(({data})=>{if(data)setQdocs(data);});},[]);
-  useEffect(()=>{supabase.from('sales').select('sale_date,amount,department').then(({data})=>{if(data)setSales(data);});supabase.from('monthly_targets').select('month,target_amount').then(({data})=>{if(data)setTgAll(data);});},[]);
+  const [drill,setDrill]=useState(null);
+  useEffect(()=>{supabase.from('sales').select('id,sale_date,amount,department,customer_name,description,site_name,project_id').then(({data})=>{if(data)setSales(data);});supabase.from('monthly_targets').select('month,target_amount').then(({data})=>{if(data)setTgAll(data);});},[]);
   const yen=n=>(Number(n)||0).toLocaleString('ja-JP');
   const who=user?(user.user_metadata?.display_name||user.email||''):'';
   const [tg,setTg]=useState(null);
@@ -2776,7 +2821,10 @@ function DashProgress({pj,setPage,user,mode}){
   const md=d=>d?Number(d.slice(5,7))+'/'+Number(d.slice(8,10)):'';
   const SORTS=[['new','新着順'],['due','納品予定日の順'],['amt','金額順']];
   const mBtn={padding:'4px 12px',borderRadius:14,fontSize:12,fontWeight:700,cursor:'pointer',border:'1px solid '+C.border,background:'#fff',color:C.textSub};
+  const salesOf=(m,dep)=>sales.filter(x=>String(x.sale_date||'').slice(0,7)===m&&(!dep||(dep==='他'?(x.department!=='テント'&&x.department!=='鉄工'):x.department===dep))).sort((a,b)=>String(a.sale_date||'').localeCompare(String(b.sale_date||'')));
+  const more={fontSize:11,color:C.blue,fontWeight:700,marginTop:6,display:'inline-block',cursor:'pointer'};
   return(<div style={{marginBottom:24}}>
+    <DrillModal d={drill} onClose={()=>setDrill(null)} setPage={setPage}/>
     {mode!=='top'&&<>
     <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
       <button onClick={()=>shiftYm(-1)} style={mBtn}>◀ 前の月</button>
@@ -2794,33 +2842,33 @@ function DashProgress({pj,setPage,user,mode}){
       <div style={{...card,cursor:'pointer'}} onClick={()=>goSt('完了')} title="クリックで案件管理を開く">
         <div style={lb}>納品完了</div><div><span style={big}>{done}</span><span style={unit}>件</span></div><div style={sm}>ステータス「完了」の案件</div>
       </div>
-      <div style={card}>
-        <div style={lb}>月内に納品予定（お客様）</div><div><span style={big}>{dueMon.filter(r=>!isIn(r)).length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(sumA(dueMon.filter(r=>!isIn(r))))}</div>{(n=>n>0&&<div style={{...sm,color:'#b45309',fontWeight:700}}>{'金額未入力 '+n+'件'}</div>)(dueMon.filter(r=>!isIn(r)&&!(Number(r.amount)>0)).length)}{dueMon.some(isIn)&&<div style={{...sm,color:'#b91c1c',fontWeight:800}}>{'＋ 内部制作 '+dueMon.filter(isIn).length+'件 ¥'+yen(sumA(dueMon.filter(isIn)))}</div>}
+      <div style={{...card,cursor:'pointer'}} onClick={()=>setDrill({title:mLabel(ym)+'に納品予定の案件',sub:'納品予定日がこの月の案件（キャンセル以外）',rows:[...dueMon].sort((a,b)=>String(a.delivery_date).localeCompare(String(b.delivery_date)))})} title="押すと案件の一覧が出ます">
+        <div style={lb}>月内に納品予定（お客様）</div><div><span style={big}>{dueMon.filter(r=>!isIn(r)).length}</span><span style={unit}>件</span></div><div style={sm}>{'合計 ¥'+yen(sumA(dueMon.filter(r=>!isIn(r))))}</div>{(n=>n>0&&<div style={{...sm,color:'#b45309',fontWeight:700}}>{'金額未入力 '+n+'件'}</div>)(dueMon.filter(r=>!isIn(r)&&!(Number(r.amount)>0)).length)}{dueMon.some(isIn)&&<div style={{...sm,color:'#b91c1c',fontWeight:800}}>{'＋ 内部制作 '+dueMon.filter(isIn).length+'件 ¥'+yen(sumA(dueMon.filter(isIn)))}</div>}<span style={more}>内訳を見る ›</span>
       </div>
       <div style={card}>
         <div style={lb}>{Number(ym.slice(5,7))+'月の売上目標'}</div>
         {tg&&tg.target_amount!=null?<div style={{display:'flex',alignItems:'baseline',flexWrap:'wrap',gap:'0 6px'}}><span style={{...big,fontSize:22}}>{'¥'+yen(salesYm)}</span><span style={{...unit,fontSize:14,fontWeight:800}}>{'/ '+yen(tg.target_amount)+'円'}</span><span style={{...unit,fontWeight:800,color:salesYm>=tg.target_amount?C.green:C.navy}}>{'（達成率 '+Math.round(salesYm/tg.target_amount*100)+'%）'}</span></div>:<div style={{fontSize:13,color:C.textMuted,fontWeight:700}}>未設定</div>}
         <div style={sm}>{tg&&tg.target_amount?'売上実績 ／ 目標':'売上実績 ¥'+yen(salesYm)}</div>
-        {edit==='target_amount'?editBox('target_amount'):<div style={{marginTop:4}}><span style={lnk} onClick={()=>{setVal(tg&&tg.target_amount!=null?String(tg.target_amount):'');setEdit('target_amount');}}>{tg&&tg.target_amount!=null?'変更':'目標を入れる'}</span></div>}
+        {edit==='target_amount'?editBox('target_amount'):<div style={{marginTop:4}}><span style={lnk} onClick={()=>{setVal(tg&&tg.target_amount!=null?String(tg.target_amount):'');setEdit('target_amount');}}>{tg&&tg.target_amount!=null?'変更':'目標を入れる'}</span><span style={{...lnk,marginLeft:12}} onClick={()=>setDrill({kind:'sales',title:mLabel(ym)+'の売上伝票',sub:'売上日がこの月の伝票（取り込み済みの分）',rows:salesOf(ym)})}>内訳を見る ›</span></div>}
       </div>
       <div style={card}>
         <div style={lb}>見込み金額</div>
         <div><span style={{...big,fontSize:22}}>{yen(fc)}</span><span style={unit}>円</span></div>
         <div style={sm}>{hasOv?'手入力（自動集計は ¥'+yen(autoFc)+'）':'この月に見積書を出した案件のうち、受注したものの金額の合計（'+wonMon.length+'件）'}</div>
-        {edit==='forecast_override'?editBox('forecast_override'):<div style={{marginTop:4,display:'flex',gap:10}}><span style={lnk} onClick={()=>{setVal(hasOv?String(tg.forecast_override):'');setEdit('forecast_override');}}>手で入れる</span>{hasOv&&<span style={lnk} onClick={()=>{setVal('');save('forecast_override');}}>自動に戻す</span>}</div>}
+        {edit==='forecast_override'?editBox('forecast_override'):<div style={{marginTop:4,display:'flex',gap:10}}><span style={lnk} onClick={()=>{setVal(hasOv?String(tg.forecast_override):'');setEdit('forecast_override');}}>手で入れる</span>{hasOv&&<span style={lnk} onClick={()=>{setVal('');save('forecast_override');}}>自動に戻す</span>}<span style={lnk} onClick={()=>setDrill({title:mLabel(ym)+'の見込み金額の内訳',sub:'この月に見積書を出した案件のうち、受注したもの',rows:[...wonMon].sort((a,b)=>(Number(b.amount)||0)-(Number(a.amount)||0)),note:hasOv?'見込み金額は手入力の値を表示しています。この一覧は自動集計の内訳です。':''})}>内訳を見る ›</span></div>}
       </div>
     </div>
     {msg&&<div style={{fontSize:12,color:C.red,marginBottom:8}}>{msg}</div>}
     <div style={{...card,marginBottom:14}}>
       <div style={{fontSize:13,fontWeight:800,color:C.navy,marginBottom:4}}>月別の売上</div>
-      <div style={{fontSize:11,color:C.textMuted,marginBottom:8}}>売上伝票の売上日の月で集計（取り込み済みの伝票のみ）。行をクリックするとその月に切り替わります。</div>
+      <div style={{fontSize:11,color:C.textMuted,marginBottom:8}}>売上伝票の売上日の月で集計（取り込み済みの伝票のみ）。行を押すとその月に切り替わり、金額を押すと伝票の一覧が出ます。</div>
       {months.length===0&&<div style={{fontSize:12,color:C.textMuted,padding:'6px 0'}}>売上データがまだありません。</div>}
       {months.length>0&&<div style={{display:'flex',fontSize:11,color:C.textMuted,padding:'4px',gap:12}}><span style={{width:90}}>月</span><span style={{width:100,textAlign:'right'}}>テント</span><span style={{width:100,textAlign:'right'}}>鉄工</span><span style={{width:110,textAlign:'right'}}>合計</span><span style={{width:110,textAlign:'right'}}>目標</span><span style={{width:60,textAlign:'right'}}>達成率</span><span style={{flex:1}}></span></div>}
       {months.map(m=>{const o=byM[m]||{tent:0,iron:0,other:0};const t=mTot(m);const g=tgMap[m];return(<div key={m} onClick={()=>setYm(m)} title="クリックでこの月に切り替え" style={{display:'flex',alignItems:'center',gap:12,padding:'6px 4px',borderTop:'1px solid '+C.border,cursor:'pointer',fontSize:13,background:m===ym?'#eef3fb':'transparent'}}>
         <b style={{width:90,color:C.navy}}>{mLabel(m)}</b>
-        <span style={{width:100,textAlign:'right'}}>{yen(o.tent)}</span>
-        <span style={{width:100,textAlign:'right'}}>{yen(o.iron)}</span>
-        <b style={{width:110,textAlign:'right',color:C.navy}}>{'¥'+yen(t)}</b>
+        <span onClick={e=>{e.stopPropagation();setDrill({kind:'sales',title:mLabel(m)+'の売上伝票（テント）',rows:salesOf(m,'テント')});}} title="押すと伝票の一覧" style={{width:100,textAlign:'right',textDecoration:'underline dotted'}}>{yen(o.tent)}</span>
+        <span onClick={e=>{e.stopPropagation();setDrill({kind:'sales',title:mLabel(m)+'の売上伝票（鉄工）',rows:salesOf(m,'鉄工')});}} title="押すと伝票の一覧" style={{width:100,textAlign:'right',textDecoration:'underline dotted'}}>{yen(o.iron)}</span>
+        <b onClick={e=>{e.stopPropagation();setDrill({kind:'sales',title:mLabel(m)+'の売上伝票',rows:salesOf(m)});}} title="押すと伝票の一覧" style={{width:110,textAlign:'right',color:C.navy,textDecoration:'underline dotted'}}>{'¥'+yen(t)}</b>
         <span style={{width:110,textAlign:'right',color:C.textSub}}>{g!=null?'¥'+yen(g):'—'}</span>
         <span style={{width:60,textAlign:'right',color:C.textSub}}>{g?Math.round(t/g*100)+'%':'—'}</span>
         <span style={{flex:1,minWidth:60}}><span style={{display:'block',height:8,borderRadius:4,background:C.blue,width:Math.round(t/maxTot*100)+'%'}}></span></span>
@@ -2981,12 +3029,14 @@ function DashVisits({setPage}){
 
 function simName(s){return String(s||'').normalize('NFKC').replace(/[\s\u3000・]/g,'').replace(/株式会社|有限会社|合同会社|\(株\)|\(有\)|\(合\)/g,'').replace(/(様|御中)+$/,'').toLowerCase();}
 function PjLoadBox({st,onRetry}){return(<div style={{background:C.surface,borderRadius:12,padding:'18px 20px',border:'1px solid '+C.border,marginBottom:20,fontSize:13,fontWeight:700,color:st==='err'?C.red:C.textMuted}}>{st==='err'?<span>案件データを読み込めませんでした。<button type="button" onClick={onRetry} style={{marginLeft:10,padding:'4px 12px',borderRadius:6,border:'1px solid '+C.border,background:'#fff',color:C.navy,fontWeight:700,cursor:'pointer',fontFamily:'inherit',fontSize:12}}>再読み込み</button></span>:'案件データを読み込み中…'}</div>);}
-function TentManage({setPage,user}){
+function TentManage({setPage,user,embedded}){
+  const [drill,setDrill]=useState(null);
   const [pj,setPj]=useState([]);
   const [pjSt,setPjSt]=useState('loading');
   const ldPj=()=>supabase.from('projects').select('id,number,customer_name,summary,status,amount,cost,inquiry_date,department,confirmed_at,created_at,delivery_date,sales_type,internal_use').then(({data,error})=>{if(error||!data){setPjSt(x=>x==='ok'?x:'err');return;}setPj(data);setPjSt('ok');});
   const [slr,setSlr]=useState([]);
-  useEffect(()=>{ldPj();supabase.from('sales').select('sales_month,amount').then(({data})=>setSlr(data||[]));},[]);
+  useEffect(()=>{ldPj();supabase.from('sales').select('id,sales_month,sale_date,amount,department,customer_name,description,site_name,project_id').then(({data})=>setSlr(data||[]));},[]);
+  const bySd=(a,b)=>String(a.sale_date||'').localeCompare(String(b.sale_date||''));
   const now=new Date();
   const months=[...new Set(slr.map(r=>r.sales_month).filter(Boolean))].sort();
   const last=months[months.length-1]||'';
@@ -2999,18 +3049,34 @@ function TentManage({setPage,user}){
   const cardS={background:C.surface,borderRadius:12,padding:'16px 20px',border:'1px solid '+C.border,boxShadow:'0 1px 3px rgba(15,42,92,0.07)'};
   const tools=[['fabric','生地・幕 見積もり'],['awning','オーニング 見積もり'],['curtain','巻き上げ式カーテン 見積もり'],['iron','鉄工材料 見積もり'],['pawlo','パウロテント 販売見積もり']];
   return(
-    <div className="fade-in" style={{maxWidth:1160,margin:'0 auto',padding:'28px 24px'}}>
-      <h1 style={{fontSize:26,fontWeight:900,color:C.navy,marginBottom:6}}>テント・鉄工管理</h1>
-      <p style={{fontSize:13,color:C.textSub,marginBottom:20}}>テント部・鉄工部の売上・目標・案件の進み具合と、専用の見積もりを開きます。</p>
+    <div className="fade-in" style={embedded?{}:{maxWidth:1160,margin:'0 auto',padding:'28px 24px'}}>
+      <DrillModal d={drill} onClose={()=>setDrill(null)} setPage={setPage}/>
+      {!embedded&&<h1 style={{fontSize:26,fontWeight:900,color:C.navy,marginBottom:6}}>テント・鉄工管理</h1>}
+      {!embedded&&<p style={{fontSize:13,color:C.textSub,marginBottom:20}}>テント部・鉄工部の売上・目標・案件の進み具合と、専用の見積もりを開きます。</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:14,marginBottom:20}}>
-        <div style={cardS}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>{(last?last.replace('-','年')+'月':'直近')+'の売上'}</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(lastAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>売上管理（テント・鉄工）</div></div>
-        <div style={cardS}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>今年の売上</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(yearAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{yms.length?yms[0].slice(5).replace(/^0/,'')+'〜'+yms[yms.length-1].slice(5).replace(/^0/,'')+'月の実績':'売上管理'}</div></div>
+        <div style={{...cardS,cursor:'pointer'}} title="押すと伝票の一覧が出ます" onClick={()=>setDrill({kind:'sales',title:(last?last.replace('-','年')+'月':'直近')+'の売上伝票',rows:slr.filter(r=>r.sales_month===last).sort(bySd)})}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>{(last?last.replace('-','年')+'月':'直近')+'の売上'}</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(lastAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>売上管理（テント・鉄工）</div></div>
+        <div style={{...cardS,cursor:'pointer'}} title="押すと伝票の一覧が出ます" onClick={()=>setDrill({kind:'sales',title:yr+'年の売上伝票',rows:yearRows.slice().sort(bySd)})}><div style={{fontSize:11,color:C.textSub,marginBottom:4}}>今年の売上</div><div><span style={{fontSize:26,fontWeight:900,color:C.navy}}>{yen(yearAmt)}</span><span style={{fontSize:13,color:C.textSub}}> 円</span></div><div style={{fontSize:11,color:C.textMuted,marginTop:2}}>{yms.length?yms[0].slice(5).replace(/^0/,'')+'〜'+yms[yms.length-1].slice(5).replace(/^0/,'')+'月の実績':'売上管理'}</div></div>
       </div>
       {pjSt==='ok'?<DashProgress pj={pj} setPage={setPage} user={user} mode="tent"/>:<PjLoadBox st={pjSt} onRetry={()=>{setPjSt('loading');ldPj();}}/>}
-      <div style={{fontSize:13,fontWeight:800,color:C.navy,margin:'6px 0 10px'}}>専用の見積もり</div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}}>
+      {!embedded&&<div style={{fontSize:13,fontWeight:800,color:C.navy,margin:'6px 0 10px'}}>専用の見積もり</div>}
+      {!embedded&&<div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10}}>
         {tools.map(t=>(<div key={t[0]} onClick={()=>setPage(t[0])} style={{...cardS,cursor:'pointer',fontSize:13,fontWeight:700,color:C.navy}}>{t[1]} <span style={{color:C.blue}}>›</span></div>))}
+      </div>}
+    </div>
+  );
+}
+
+// 「数字」：テント・鉄工の数字（旧テント・鉄工管理）と売上伝票（旧売上管理）を1つに。中身は今のまま
+function NumbersPage({setPage,user,initTab}){
+  const [tab,setTab]=useState(initTab||'tent');
+  const TABS=[['tent','テント・鉄工の数字'],['sales','売上伝票']];
+  return(
+    <div className="fade-in" style={{maxWidth:1160,margin:'0 auto',padding:'24px 24px 0'}}>
+      <div style={{display:'flex',alignItems:'flex-end',justifyContent:'space-between',flexWrap:'wrap',gap:10,marginBottom:14}}>
+        <div><h1 style={{fontSize:24,fontWeight:900,color:C.navy}}>数字</h1><p style={{fontSize:12,color:C.textSub,marginTop:2}}>どの数字も、押すともとになった案件や売上伝票の一覧が出ます。</p></div>
+        <div style={{display:'flex',gap:6}}>{TABS.map(([k,l])=><button key={k} onClick={()=>setTab(k)} style={{padding:'8px 18px',borderRadius:20,border:'1px solid '+(tab===k?C.navy:C.border),background:tab===k?C.navy:'#fff',color:tab===k?'#fff':C.textSub,fontSize:14,fontWeight:700,cursor:'pointer'}}>{l}</button>)}</div>
       </div>
+      {tab==='tent'?<TentManage setPage={setPage} user={user} embedded/>:<div style={{margin:'0 -24px'}}><SalesPage user={user}/></div>}
     </div>
   );
 }
@@ -3206,7 +3272,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
   const [discountType,setDiscountType]=useState(()=>{const t=editDocData?.discount_type;return (t==='amount'||t==='percent')?t:'none';}); // 'none'=なし / 'amount'=金額値引き / 'percent'=割合値引き
   const [discountValue,setDiscountValue]=useState(()=>{const t=editDocData?.discount_type;const v=editDocData?.discount_value;return ((t==='amount'||t==='percent')&&v)?String(v):'';}); // 値引き額 or パーセント
   const [roundingUnit,setRoundingUnit]=useState(()=>editDocData?(Number(editDocData.rounding_unit)||0):1000); // 0=なし / 100 / 1000 / 10000
-  const [customerName,setCustomerName]=useState(()=>editDocData?.customer_name||'');
+  const [customerName,setCustomerName]=useState(()=>editDocData?.customer_name||qfName());
   const [customerHonorific,setCustomerHonorific]=useState(()=>editDocData?.customer_honorific||'御中');
   const [quoteLink,setQuoteLink]=useState({projectId:'',regCust:true});
   const [quoteMsg,setQuoteMsg]=useState('');
@@ -3965,7 +4031,7 @@ function QuotePage({addActivity, user, editDocData, onEditComplete}){
 function AwningPage({addActivity,editDocData,onEditComplete}){
   const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&editDocData.snapshot.result)?editDocData.snapshot:null); // 編集で開いたときの元の内容
   const _er=_ed?_ed.result:{};
-  const [clientName,  setClientName]  = useState(_ed?(_er.clientName||editDocData.customer_name||''):'');
+  const [clientName,  setClientName]  = useState(_ed?(_er.clientName||editDocData.customer_name||''):qfName());
   const [honorific,   setHonorific]   = useState(_ed&&_er.honorific!=null?_er.honorific:'御中');
   const [quoteDate,   setQuoteDate]   = useState(new Date().toISOString().slice(0,10));
   const [quoteNo,     setQuoteNo]     = useState(_ed&&_er.quoteNo?_er.quoteNo:'AW-' + new Date().getFullYear() + '-001');
@@ -4593,7 +4659,8 @@ function QuoteLinkBox({customer,state,onState,light,dept,initPid,reissue}){
     supabase.from('customers').select('id,name').then(({data})=>setCs(data||[]));
     supabase.from('projects').select('id,number,summary,status,customer_id,customer_name').order('created_at',{ascending:false}).limit(1000).then(({data})=>setPj(data||[]));
   },[]);
-  useEffect(()=>{onState({projectId:(first.current&&reissue)?(initPid||'__none'):'',regCust:true,dept:defDept});first.current=false;},[nz(name)]);
+  const qf0=useRef((()=>{try{return reissue?null:(window.__quoteFor||null);}catch(e){return null;}})());
+  useEffect(()=>{const qf=first.current?qf0.current:null;onState({projectId:(first.current&&reissue)?(initPid||'__none'):(qf&&qf.projectId?qf.projectId:''),regCust:true,dept:defDept});first.current=false;},[nz(name)]);
   if(!name)return null;
   const m=cs.find(c=>nz(c.name)===nz(name));
   const open=m?pj.filter(p=>(p.customer_id===m.id||nz(p.customer_name)===nz(name))&&!['完了','キャンセル'].includes(p.status)):[];
@@ -4690,7 +4757,7 @@ function FabricPage({editDocData,onEditComplete}){
   const [fabricAdjust,setFabricAdjust]=useState(_ed&&_ed.adjust?String(_ed.adjust):''); // 端数値引き（税抜）
   const [fabTarget,setFabTarget]=useState(_ed?_ed.target:0);         // 「税込合計を指定」で決めた目標額
   const [showFabricPdf,setShowFabricPdf]=useState(false);
-  const [fabCustomer,setFabCustomer]=useState(_ed?_ed.customer:'');
+  const [fabCustomer,setFabCustomer]=useState(_ed?_ed.customer:qfName());
   const [fabCustInfo,setFabCustInfo]=useState({});
   const [fabHonorific,setFabHonorific]=useState(_ed?_ed.honorific:'御中');
   const [fabSubject,setFabSubject]=useState(_ed?_ed.subject:'');
@@ -5105,7 +5172,7 @@ function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,
 
 function FreePage({editDocData,onEditComplete}){
   const [_ed]=useState(()=>freeStateFromDoc(editDocData)); // 編集で開いたときの元の内容
-  const [customer,setCustomer]=useState(_ed?_ed.customer:'');
+  const [customer,setCustomer]=useState(_ed?_ed.customer:qfName());
   const [honorific,setHonorific]=useState(_ed?_ed.honorific:'御中');
   const [subject,setSubject]=useState(_ed?_ed.subject:'');
   const [lines,setLines]=useState(_ed?_ed.lines:[{id:'fl_'+Date.now(),name:'',detail:'',qty:'1',unit:'式',price:''}]);
@@ -5251,7 +5318,7 @@ function IronPage({editDocData,onEditComplete}){
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState(_ed?_ed.lines:[]); // {id,sub,spec,delivery,qty}
   const [showPdf, setShowPdf] = useState(false);
-  const [customer, setCustomer] = useState(_ed?(_ed.customer||''):'');
+  const [customer, setCustomer] = useState(_ed?(_ed.customer||''):qfName());
   const [subject, setSubject] = useState(_ed?(_ed.subject||''):'');
   const [adjustLabel, setAdjustLabel] = useState(_ed?(_ed.adjustLabel||''):'');
   const [adjustAmount, setAdjustAmount] = useState(_ed&&_ed.adjustAmount?String(_ed.adjustAmount):'');
@@ -5669,7 +5736,7 @@ function CurtainFabricCalc({onAdd}){
 function CurtainPage({editDocData,onEditComplete}){
   const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&editDocData.snapshot.v)?editDocData.snapshot:null); // 編集で開いたときの元の内容
   const _n=(k,d)=>_ed&&_ed[k]!=null?Number(_ed[k]):d;
-  const [customer,setCustomer]=useState(_ed?(_ed.customer||''):'');
+  const [customer,setCustomer]=useState(_ed?(_ed.customer||''):qfName());
   const [subject,setSubject]=useState(_ed&&_ed.subject!=null?_ed.subject:'巻き上げ式カーテン');
   const [showPdf,setShowPdf]=useState(false);
   const [piaCnt,setPiaCnt]=useState(_n('piaCnt',0));
@@ -6025,7 +6092,7 @@ function CurtainPrintContent({customer,subject,piaCnt,piaTotal,tekkoNinku,tekkoD
 
 function PawloPage({ addActivity, editDocData, onEditComplete }){
   const [_ed]=useState(()=>(editDocData&&editDocData.snapshot&&Array.isArray(editDocData.snapshot.cart))?editDocData.snapshot:null); // 編集で開いたときの元の内容
-  const [clientName,setClientName]=useState(_ed?(editDocData.customer_name||''):'');
+  const [clientName,setClientName]=useState(_ed?(editDocData.customer_name||''):qfName());
   const [honorific,setHonorific]=useState(_ed&&_ed.honorific!=null?_ed.honorific:'御中');
   const [projectName,setProjectName]=useState(_ed?(_ed.projectName!=null?_ed.projectName:(editDocData.project_name||'')):'');
   const [quoteDate,setQuoteDate]=useState(new Date().toISOString().slice(0,10));
@@ -6984,6 +7051,10 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
               ✏️ 編集する
             </button>
           )}
+          {doc.project_id&&!doc.deleted_at&&window.__sstGo&&window.__sstPage!=='projects'&&(
+            <button onClick={()=>{onClose();try{window.__pjOpen=doc.project_id;window.__pjTab='見積';}catch(e){}window.__sstGo('projects');}} title="この見積が付いている案件の画面を開きます"
+              style={{padding:'8px 16px',border:'1.5px solid '+C.navy,borderRadius:7,background:'#fff',color:C.navy,fontSize:13,fontWeight:700,cursor:'pointer'}}>🗂️ 案件を開く</button>
+          )}
           {doc.deleted_at?<button onClick={undelDoc} style={{padding:'8px 14px',border:'1.5px solid '+C.green,borderRadius:7,background:'#fff',color:C.green,fontSize:13,fontWeight:700,cursor:'pointer'}}>↩ 元に戻す</button>:<button onClick={delDoc} title="二重に発行したものなどを発行履歴から外します（あとで元に戻せます）" style={{padding:'8px 12px',border:'none',borderRadius:7,background:'none',color:C.red,fontSize:13,fontWeight:700,cursor:'pointer'}}>🗑 削除</button>}
           <button onClick={handleSave} disabled={saving}
             style={{padding:'8px 24px',border:'none',borderRadius:7,background:saved?'var(--green)':C.navy,color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer',marginLeft:'auto',transition:'background 0.2s'}}>
@@ -7613,7 +7684,7 @@ const WO_STAGES=[
   {key:'done',label:'完成',color:C.green},
 ];
 
-function FilesModal({target,user,onClose,onChange}){
+function FilesModal({target,user,onClose,onChange,inline}){
   const KINDS=['見積書','請求書','発注書・注文書','図面・写真','その他'];
   const col=target.col;
   const [list,setList]=useState([]);
@@ -7676,9 +7747,9 @@ function FilesModal({target,user,onClose,onChange}){
     if(error){setMsg('更新エラー: '+error.message);return;}
     setList(l=>l.map(y=>y.id===x.id?{...y,kind:k}:y));
   };
-  return ReactDOM.createPortal(
-    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'5vh 12px',overflowY:'auto'}}>
-      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:760,boxShadow:'0 20px 60px rgba(0,0,0,.3)'}}>
+  const _box=(
+
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:760,boxShadow:inline?'none':'0 20px 60px rgba(0,0,0,.3)',border:inline?'1px solid '+C.border:'none'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'16px 20px',borderBottom:'1px solid '+C.border}}>
           <div>
             <div style={{fontSize:16,fontWeight:800,color:C.navy}}>📎 書類・ファイル</div>
@@ -7721,10 +7792,13 @@ function FilesModal({target,user,onClose,onChange}){
           </div>
         </div>
       </div>
-    </div>,document.body);
+  );
+  if(inline)return _box;
+  return ReactDOM.createPortal(
+    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'5vh 12px',overflowY:'auto'}}>{_box}</div>,document.body);
 }
 
-function QuotesModal({project,user,onClose,onChange}){
+function QuotesModal({project,user,onClose,onChange,inline}){
   const who=user?(user.user_metadata?.display_name||user.email||''):'';
   const logAct=(action,detail)=>supabase.from('project_logs').insert({project_id:project.id,actor:who,action,detail}).then(()=>{},()=>{});
   const EST=['estimate','fabric_estimate','awning_estimate','pawlo_estimate','free_estimate','curtain_estimate','lease_estimate','iron_estimate'];
@@ -7785,9 +7859,9 @@ function QuotesModal({project,user,onClose,onChange}){
   const candShown=(kw?cands.filter(d=>[d.customer_name,d.project_name].some(v=>(v||'').includes(kw))):cands).slice(0,30);
   const chip=d=>(<span style={{fontSize:11,fontWeight:700,color:C.navy,background:C.blueLight,border:'1px solid '+C.blueBorder,borderRadius:8,padding:'1px 8px',whiteSpace:'nowrap'}}>{LBL[d.doc_type]||'見積書'}</span>);
   if(viewDoc)return <DocDetailModal doc={viewDoc} onClose={()=>setViewDoc(null)} onSaved={u=>setViewDoc(u)}/>;
-  return ReactDOM.createPortal(
-    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'5vh 12px',overflowY:'auto'}}>
-      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:780,boxShadow:'0 20px 60px rgba(0,0,0,.3)'}}>
+  const _box=(
+
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:780,boxShadow:inline?'none':'0 20px 60px rgba(0,0,0,.3)',border:inline?'1px solid '+C.border:'none'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',padding:'16px 20px',borderBottom:'1px solid '+C.border}}>
           <div>
             <div style={{fontSize:16,fontWeight:800,color:C.navy}}>📄 見積書の紐づけ</div>
@@ -7828,7 +7902,10 @@ function QuotesModal({project,user,onClose,onChange}){
           <div style={{fontSize:11,color:C.textMuted,marginTop:10}}>※ Excelで作った見積書は、案件の「📎」からファイルを添付してください（金額は手入力のままです）。</div>
         </div>
       </div>
-    </div>, document.body);
+  );
+  if(inline)return _box;
+  return ReactDOM.createPortal(
+    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'5vh 12px',overflowY:'auto'}}>{_box}</div>,document.body);
 }
 
 // 受付の経路（案件管理のアイコン）
@@ -7955,6 +8032,7 @@ function ProjectsPage({user}){
   useEffect(()=>{loadQuoteCounts();},[]);
   const SGROUPS=[['未対応',['未対応']],['対応中',['対応中','見積作成済み','現場確認予定','返答待ち']],['受注・進行',['受注','受注/製作待ちテント部','受注/施工待ち鉄工部','製作中','施工中']],['完了',['完了']],['キャンセル他',['キャンセル','その他']]];
   const [notifyEdit,setNotifyEdit]=useState(true); // 更新したことを社内LINE（SST社内通知）で知らせるか
+  const [pjTab,setPjTab]=useState('概要');
   const [manualAmt,setManualAmt]=useState(false);const [logAll,setLogAll]=useState(false);const [showPri,setShowPri]=useState(false);
   const [pStat,setPStat]=useState(()=>{try{const m=window.__pjStatus||'';window.__pjStatus='';return m||'すべて';}catch(e){return 'すべて';}});
   const [pMonth,setPMonth]=useState(()=>{try{const m=window.__pjMonth||'';window.__pjMonth='';return m||'全期間';}catch(e){return '全期間';}});
@@ -8047,7 +8125,7 @@ function ProjectsPage({user}){
 
   const openNew=()=>{setF(blank);setNewCust(true);setLogs([]);setEditId(null);setShow(true);};
   const openInternal=()=>{setF({...blank,sales_type:'内部'});setNewCust(false);setLogs([]);setEditId(null);setShow(true);};
-  const openEdit=r=>{loadLogs(r.id);setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||'',channel:r.channel||'',maker_staff:r.maker_staff||''});setManualAmt(false);setLogAll(false);setShowPri(false);setNotifyEdit(true);setEditId(r.id);setShow(true);};
+  const openEdit=r=>{loadLogs(r.id);setPjTab((()=>{try{const t=window.__pjTab||'';window.__pjTab='';return t||'概要';}catch(e){return '概要';}})());setF({sales_type:r.sales_type||'外部',internal_use:r.internal_use||'',visit_d:SV_parts(r.site_visit_at)[0],visit_t:SV_parts(r.site_visit_at)[1],department:r.department||'テント部',summary:r.summary||'',customer_name:r.customer_name||'',priority:r.priority||'通常',amount:r.amount?String(r.amount):'',cost:r.cost?String(r.cost):'',hq_staff:r.hq_staff||'',notes:r.notes||'',delivery_date:r.delivery_date||'',address:r.address||'',channel:r.channel||'',maker_staff:r.maker_staff||''});setManualAmt(false);setLogAll(false);setShowPri(false);setNotifyEdit(true);setEditId(r.id);setShow(true);};
   useEffect(()=>{let id='';try{id=window.__pjOpen||'';}catch(e){}if(!id||!rows.length)return;const r=rows.find(x=>x.id===id);try{window.__pjOpen='';}catch(e){}if(r)openEdit(r);},[rows]);
   const pMonths=[...new Set(rows.map(r=>String(r.inquiry_date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const searched=rows.filter(r=>(sType==='すべて'||(r.sales_type||'外部')===sType)&&(pMonth==='全期間'||String(r.inquiry_date||'').slice(0,7)===pMonth)&&(!q||[r.number,r.summary,r.customer_name,r.hq_staff].some(v=>(v||'').includes(q))));
@@ -8264,10 +8342,19 @@ function ProjectsPage({user}){
 
       {show&&ReactDOM.createPortal(
         <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'24px 16px',overflowY:'auto'}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:680,margin:'auto',padding:24}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:editId?860:680,margin:'auto',padding:24}}>
             <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:4}}><div style={{fontSize:18,fontWeight:800,color:C.navy}}>{editId?'案件編集':(f.sales_type==='内部'?'内部制作の登録':'新規問い合わせ登録')}</div>{editId&&<button type="button" onClick={()=>{const r0=rows.find(x=>x.id===editId);if(r0)printPjSheet(r0,who);}} title="保存してある内容で、A4 1枚の伝言メモ（案件連絡票）を作ります" style={{marginLeft:'auto',padding:'7px 14px',borderRadius:8,border:'1px solid '+C.navy,background:'#fff',color:C.navy,fontSize:13,fontWeight:800,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>🖨 印刷・FAX用</button>}<button type="button" disabled={saving} onClick={()=>setShow(false)} title="閉じる（保存していない入力は消えます）" style={{marginLeft:editId?0:'auto',width:34,height:34,flexShrink:0,borderRadius:8,border:'1px solid '+C.border,background:'#fff',color:C.textSub,fontSize:16,cursor:'pointer',fontFamily:'inherit'}}>✕</button></div>
-            <div style={{fontSize:12,color:C.textMuted,marginBottom:16}}>案件番号：{editId?(rows.find(x=>x.id===editId)||{}).number:'登録時に自動採番（SST年-月日-連番）'}</div>
-            <div style={{display:'grid',gap:12}}>
+            <div style={{fontSize:12,color:C.textMuted,marginBottom:editId?10:16}}>案件番号：{editId?(rows.find(x=>x.id===editId)||{}).number:'登録時に自動採番（SST年-月日-連番）'}</div>
+            {editId&&(()=>{const r0=rows.find(x=>x.id===editId)||{};const T=[['概要','概要'],['見積','見積'+(quoteMap[editId]?'（'+quoteMap[editId]+'）':'')],['ファイル','ファイル'+(fileMap[editId]?'（'+fileMap[editId]+'）':'')],['経過','経過（'+logs.length+'）']];return(<div>
+              <div style={{display:'flex',gap:2,borderBottom:'1px solid '+C.border,marginBottom:14,overflowX:'auto'}}>{T.map(([k,l])=><button key={k} type="button" onClick={()=>setPjTab(k)} style={{background:'none',border:'none',borderBottom:'3px solid '+(pjTab===k?C.navy:'transparent'),padding:'9px 14px',fontSize:14,fontWeight:pjTab===k?800:500,color:pjTab===k?C.navy:C.textSub,cursor:'pointer',whiteSpace:'nowrap',fontFamily:'inherit'}}>{l}</button>)}</div>
+              {pjTab==='見積'&&<div>
+                <div style={{display:'flex',justifyContent:'flex-end',marginBottom:8}}><button type="button" onClick={()=>{if(window.__sstNewQuote)window.__sstNewQuote(r0);}} style={{padding:'8px 14px',background:C.navy,color:'#fff',border:'none',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>＋ この案件の見積を作る</button></div>
+                <QuotesModal inline project={r0} user={user} onClose={()=>setPjTab('概要')} onChange={()=>{load();loadQuoteCounts();}}/>
+              </div>}
+              {pjTab==='ファイル'&&<FilesModal inline target={{col:'project_id',id:editId,label:(r0.number||'')+'　'+(r0.customer_name||'')+'　'+(r0.summary||'')}} user={user} onClose={()=>setPjTab('概要')} onChange={loadFileCounts}/>}
+              {pjTab==='経過'&&<div style={{border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:12,fontSize:13,color:C.textMuted}}>まだ記録がありません</div>:logs.map(l=>(<div key={l.id} style={{padding:'8px 12px',borderBottom:'1px solid '+C.borderLight,fontSize:13,color:C.textSub}}><span style={{color:C.textMuted}}>{new Date(l.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}{logs.length>=30&&<div style={{padding:'6px 12px',fontSize:11,color:C.textMuted}}>新しい30件を表示しています</div>}</div>}
+            </div>);})()}
+            <div style={{display:(!editId||pjTab==='概要')?'grid':'none',gap:12}}>
               <div><label style={lbl}>種別</label><div style={{display:'flex',gap:8}}>{[['外部','外部（お客様の案件）'],['内部','内部制作（社内の部署から）']].map(([k,l])=>{const on=(f.sales_type||'外部')===k;const col=k==='内部'?'#b91c1c':C.navy;return(<button key={k} type="button" onClick={()=>setF({...f,sales_type:k})} style={{flex:1,padding:'9px 0',borderRadius:8,border:'1px solid '+(on?col:C.border),background:on?col:'#fff',color:on?'#fff':C.textSub,fontSize:13,fontWeight:700,cursor:'pointer'}}>{l}</button>);})}</div>{f.sales_type==='内部'&&<div style={{fontSize:12,color:'#b91c1c',fontWeight:700,marginTop:6}}>お客様の外部売上とは分けて、内部売上として集計します</div>}</div>
               {f.sales_type==='内部'&&<div style={{background:'#fef2f2',border:'1px solid #fca5a5',borderRadius:10,padding:'10px 12px',display:'grid',gap:10}}>
                 <div><label style={lbl}>依頼部署</label><div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}}>{IN_DEPTS.map(d=><button key={d} type="button" onClick={()=>setF({...f,customer_name:d})} style={inChip(f.customer_name===d)}>{d}</button>)}</div><input style={inp} value={f.customer_name} onChange={e=>setF({...f,customer_name:e.target.value})} placeholder="例：制作部"/></div>
@@ -8307,7 +8394,8 @@ function ProjectsPage({user}){
               {editId&&logs.some(l=>ST_ACTS.includes(l.action))&&<div><label style={lbl}>ステータスの履歴</label><div style={{border:'1px solid '+C.borderLight,borderRadius:8,maxHeight:170,overflowY:'auto'}}>{logs.filter(l=>ST_ACTS.includes(l.action)).map(l=>(<div key={'s'+l.id} style={{display:'flex',gap:10,alignItems:'baseline',padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12}}><b style={{color:C.navy,minWidth:78}}>{ymd2(l.created_at)}</b><span style={{color:C.text}}>{(l.action==='ステータス変更'||l.action==='受注')?(l.detail||l.action):(l.action+(l.detail?'：'+l.detail:''))}</span><span style={{color:C.textMuted,marginLeft:'auto',whiteSpace:'nowrap'}}>{l.actor||''}</span></div>))}</div></div>}
               {editId&&<div><label style={lbl}>経過ログ{logs.length>1&&<span onClick={()=>setLogAll(!logAll)} style={{marginLeft:8,fontSize:11,color:C.blue,cursor:'pointer',fontWeight:700}}>{logAll?'閉じる':'すべて見る（'+logs.length+'件）'}</span>}</label><div style={{maxHeight:150,overflowY:'auto',border:'1px solid '+C.borderLight,borderRadius:8}}>{logs.length===0?<div style={{padding:10,fontSize:12,color:C.textMuted}}>まだ記録がありません</div>:(logAll?logs:logs.slice(0,1)).map(l=>(<div key={l.id} style={{padding:'6px 10px',borderBottom:'1px solid '+C.borderLight,fontSize:12,color:C.textSub}}><span style={{color:C.textMuted}}>{new Date(l.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>　<b style={{color:C.navy}}>{l.actor||'-'}</b>　{l.action}{l.detail?'：'+l.detail:''}</div>))}</div></div>}
             </div>
-            <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}>
+            {editId&&pjTab!=='概要'&&<div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:18}}><button type="button" onClick={()=>setPjTab('概要')} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>概要に戻る</button><button type="button" onClick={()=>setShow(false)} style={{padding:'9px 18px',border:'1px solid '+C.border,background:'#fff',borderRadius:8,fontSize:14,cursor:'pointer'}}>閉じる</button></div>}
+            <div style={{display:(!editId||pjTab==='概要')?'flex':'none',justifyContent:'flex-end',gap:10,marginTop:18}}>
               {editId&&<button type="button" disabled={saving} onClick={async()=>{const r0=rows.find(x=>x.id===editId);if(!r0)return;if(await deleteProjectSafe(r0,who)){setRows(p=>p.filter(x=>x.id!==r0.id));setF(blank);setEditId(null);setShow(false);}}} title="重複して登録した案件などを削除します" style={{marginRight:'auto',padding:'9px 14px',border:'1px solid '+C.redBorder,background:'#fff',color:C.red,borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>🗑 この案件を削除</button>}
               {editId&&<PjLoadingSheetButton project={rows.find(x=>x.id===editId)} onSaved={()=>loadLogs(editId)} style={{padding:'9px 14px',border:'1px solid #2d6a4f',background:'#f0fdf4',color:'#2d6a4f',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}/>}
               {editId&&<label title="チェックを外すと、この更新は社内LINE（SST社内通知）に流れません" style={{display:'flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,color:notifyEdit?C.navy:C.textMuted,cursor:'pointer',userSelect:'none'}}><input type="checkbox" checked={notifyEdit} onChange={e=>setNotifyEdit(e.target.checked)} style={{width:16,height:16}}/>更新したことを社内LINEで知らせる</label>}
@@ -8951,13 +9039,56 @@ function SetPasswordPage({onDone}){
   );
 }
 
+// 「＋ 見積を作る」：どの案件の見積かと、見積の種類を選ぶ。案件を選ぶと宛名と案件の紐づけが最初から入る
+const QUOTE_TYPES=[['テント・幕',[['fabric','生地・幕','生地とサイズから'],['awning','オーニング','製品と仕様から'],['curtain','巻き上げカーテン','幅と高さから'],['pawlo','パウロテント','販売']]],['リース',[['quote','リース商品','物品と日数から']]],['鉄工・その他',[['iron','鉄工材料','パイプ・鋼材から'],['free','自由','項目と単価を手入力']]]];
+const APP_PAGES=['dashboard','projects','customers','history','numbers','tentdash','sales','mypage','quote','free','fabric','awning','curtain','iron','pawlo'];
+function qfName(){try{return (window.__quoteFor&&window.__quoteFor.customer)||'';}catch(e){return '';}}
+function QuoteStartModal({project,onClose,onPick}){
+  const [pjs,setPjs]=useState([]);
+  const [pid,setPid]=useState(project?project.id:'');
+  const [kw,setKw]=useState('');
+  useEffect(()=>{supabase.from('projects').select('id,number,customer_name,summary,status').not('status','in','("完了","キャンセル")').order('created_at',{ascending:false}).limit(400).then(({data})=>setPjs(data||[]));},[]);
+  const list=[...(project&&!pjs.some(p=>p.id===project.id)?[project]:[]),...pjs];
+  const shown=kw?list.filter(p=>[p.number,p.customer_name,p.summary].some(v=>String(v||'').includes(kw))):list;
+  const sel=list.find(p=>p.id===pid)||null;
+  const inp={padding:'9px 10px',border:'1px solid '+C.border,borderRadius:8,fontSize:15,fontFamily:'inherit',boxSizing:'border-box'};
+  return ReactDOM.createPortal(
+    <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:10000,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'6vh 12px',overflowY:'auto'}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,width:'100%',maxWidth:640,padding:'18px 20px',boxShadow:'0 20px 60px rgba(0,0,0,.3)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}><div style={{fontSize:18,fontWeight:800,color:C.navy}}>見積を作る</div><button onClick={onClose} style={{border:'none',background:'none',fontSize:24,cursor:'pointer',color:C.textMuted,lineHeight:1}}>×</button></div>
+        <div style={{fontSize:13,fontWeight:700,color:C.textSub,marginBottom:4}}>1. どの案件の見積ですか</div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:6}}>
+          <input value={kw} onChange={e=>setKw(e.target.value)} placeholder="お客様・案件番号・概要で絞り込み" style={{...inp,flex:'1 1 220px'}}/>
+          <select value={pid} onChange={e=>setPid(e.target.value)} style={{...inp,flex:'2 1 280px',maxWidth:'100%'}}>
+            <option value="">案件を選ばずに作る（発行のときに選べます）</option>
+            {shown.slice(0,200).map(p=><option key={p.id} value={p.id}>{(p.number||'')+'　'+(p.customer_name||'')+'　'+(p.summary||'')}</option>)}
+          </select>
+        </div>
+        {sel&&<div style={{fontSize:12,color:C.green,fontWeight:700,marginBottom:4}}>{'✓ '+(sel.customer_name||'')+' の案件（'+(sel.status||'')+'）に紐づけて作ります'}</div>}
+        <div style={{fontSize:13,fontWeight:700,color:C.textSub,margin:'12px 0 4px'}}>2. 見積の種類</div>
+        {QUOTE_TYPES.map(([g,ts])=>(<div key={g} style={{marginBottom:8}}>
+          <div style={{fontSize:12,color:C.textMuted,fontWeight:700,margin:'6px 0 4px'}}>{g}</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8}}>
+            {ts.map(([k,l,d])=><button key={k} onClick={()=>onPick(k,sel)} style={{textAlign:'left',border:'1px solid '+C.border,background:'#f7f9fd',borderRadius:10,padding:'10px 12px',cursor:'pointer',fontFamily:'inherit'}}><div style={{fontSize:14,fontWeight:800,color:C.navy}}>{l}</div><div style={{fontSize:11,color:C.textSub}}>{d}</div></button>)}
+          </div>
+        </div>))}
+      </div>
+    </div>
+  ,document.body);
+}
+
 function App(){
-  const [page,setPage]=useState(()=>{try{const m=(location.hash||'').match(/pj=([0-9a-fA-F-]{8,})/);if(m){window.__pjOpen=m[1];history.replaceState(null,'',location.pathname+location.search);return 'projects';}}catch(e){}return 'dashboard';});
+  const [page,setPage]=useState(()=>{try{const m=(location.hash||'').match(/pj=([0-9a-fA-F-]{8,})/);if(m){window.__pjOpen=m[1];history.replaceState(null,'',location.pathname+location.search);return 'projects';}const h=(location.hash||'').slice(1);if(APP_PAGES.includes(h))return h;}catch(e){}return 'dashboard';});
   const [needPw,setNeedPw]=useState(!!INITIAL_AUTH_TYPE);
   const [user,setUser]=useState(null);
   const [authLoading,setAuthLoading]=useState(true);
   const [activityLog,setActivityLog]=useState(RECENT_QUOTES);
   const [editDocData,setEditDocData]=useState(null);
+  const [qpick,setQpick]=useState(null);
+  const [qseq,setQseq]=useState(0);
+  // 今いる画面をアドレスの # に残す（再読み込みしても同じ画面）。ログイン用の # は触らない
+  useEffect(()=>{if(!['quote','free','fabric','awning','curtain','iron','pawlo'].includes(page)){try{window.__quoteFor=null;}catch(e){}}},[page]);
+  useEffect(()=>{try{const h=location.hash||'';if(/access_token|type=|error/.test(h))return;const want=page==='dashboard'?'':'#'+page;if(h!==want)history.replaceState(null,'',location.pathname+location.search+want);}catch(e){}},[page]);
 
   // セッション確認
   useEffect(()=>{
@@ -8993,6 +9124,7 @@ function App(){
   if(needPw) return <SetPasswordPage onDone={()=>{setNeedPw(false);try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}}}/>;
 
   const handleEditDoc=(doc)=>{
+    try{window.__quoteFor=null;}catch(e){}
     const DOC_PAGE={
       lease_estimate:'quote', lease_invoice:'quote',
       estimate:'quote',       invoice:'quote',
@@ -9007,28 +9139,34 @@ function App(){
     setPage(DOC_PAGE[doc.doc_type]||'quote');
   };
   window.__sstEditDoc=handleEditDoc; // 案件管理・顧客管理の見積一覧からも「編集する」を使う
+  window.__sstNewQuote=(p)=>setQpick({project:p||null}); // 案件の画面の「この案件の見積を作る」
+  const startQuote=(type,p)=>{try{window.__quoteFor=p?{projectId:p.id,customer:p.customer_name||''}:null;}catch(e){}setQpick(null);setEditDocData(null);setQseq(n=>n+1);setPage(type);};
+  const navTo=(p)=>{try{window.__quoteFor=null;}catch(e){}setPage(p);};
+  window.__sstGo=navTo;window.__sstPage=page;
 
   const pages={
     dashboard:<Dashboard setPage={setPage} activityLog={activityLog} user={user}/>,
-    tentdash:<TentManage setPage={setPage} user={user}/>,
-    quote:<QuotePage key={editDocData?.id||'new'} addActivity={addActivity} user={user} editDocData={editDocData&&['lease_estimate','lease_invoice','estimate','invoice'].includes(editDocData.doc_type)?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-      awning:<AwningPage key={editDocData?.id||'new'} addActivity={addActivity} editDocData={editDocData?.doc_type==='awning_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-      fabric:<FabricPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='fabric_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-  free:<FreePage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='free_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-    pawlo:<PawloPage key={editDocData?.id||'new'} addActivity={addActivity} editDocData={editDocData?.doc_type==='pawlo_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-    curtain:<CurtainPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='curtain_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
-    iron:<IronPage key={editDocData?.id||'new'} editDocData={editDocData?.doc_type==='iron_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    tentdash:<NumbersPage setPage={setPage} user={user}/>,
+    numbers:<NumbersPage setPage={setPage} user={user}/>,
+    quote:<QuotePage key={(editDocData?.id||'new')+'-'+qseq} addActivity={addActivity} user={user} editDocData={editDocData&&['lease_estimate','lease_invoice','estimate','invoice'].includes(editDocData.doc_type)?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+      awning:<AwningPage key={(editDocData?.id||'new')+'-'+qseq} addActivity={addActivity} editDocData={editDocData?.doc_type==='awning_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+      fabric:<FabricPage key={(editDocData?.id||'new')+'-'+qseq} editDocData={editDocData?.doc_type==='fabric_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+  free:<FreePage key={(editDocData?.id||'new')+'-'+qseq} editDocData={editDocData?.doc_type==='free_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    pawlo:<PawloPage key={(editDocData?.id||'new')+'-'+qseq} addActivity={addActivity} editDocData={editDocData?.doc_type==='pawlo_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    curtain:<CurtainPage key={(editDocData?.id||'new')+'-'+qseq} editDocData={editDocData?.doc_type==='curtain_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
+    iron:<IronPage key={(editDocData?.id||'new')+'-'+qseq} editDocData={editDocData?.doc_type==='iron_estimate'?editDocData:null} onEditComplete={()=>setEditDocData(null)}/>,
     history:<HistoryPage onEditDoc={handleEditDoc}/>,
     mypage:<MyPage user={user}/>,
     workorder:<WorkOrderPage user={user}/>,
     projects:<ProjectsPage user={user}/>,
     customers:<CustomersPage user={user} setPage={setPage}/>,
-    sales:<SalesPage user={user}/>,
+    sales:<NumbersPage setPage={setPage} user={user} initTab="sales"/>,
   };
   return(
     <div>
-      <NavBar page={page} setPage={setPage} user={user} onLogout={handleLogout}/>
-      <div className="fade-in" key={page+(editDocData?.id||'')}>{pages[page]||pages.dashboard}</div>
+      <NavBar page={page} setPage={navTo} user={user} onLogout={handleLogout} onNewQuote={()=>setQpick({project:null})}/>
+      <div className="fade-in" key={page+(editDocData?.id||'')+'-'+qseq}>{pages[page]||pages.dashboard}</div>
+      {qpick&&<QuoteStartModal project={qpick.project} onClose={()=>setQpick(null)} onPick={startQuote}/>}
 
       <div style={{
         textAlign:'center',padding:'18px 20px',
