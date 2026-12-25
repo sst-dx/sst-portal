@@ -5158,6 +5158,33 @@ function FreePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,
   );
 }
 
+// 請求書：見積書と同じ書式（BillHead など）で、題名だけ「請求書」にする。お振込先はリースの請求書と同じ枠を出す
+function invYen(v){ var t=String(v==null?'':v).trim(); if(t.charAt(0)==='¥'||t.charAt(0)==='￥'){ t=t.slice(1); if(!/円$/.test(t)) t=t+'円'; } return t; }
+function InvoicePrintContent({quoteDate,subject,addressee,lines,subTotal,tax,total,billNote,staffLastName}){
+  var L=(lines||[]).map(function(ln){ return Object.assign({},ln,{unit:invYen(ln.unit),amount:invYen(ln.amount)}); });
+  return(
+    <>
+      <BillHead title="請求書" dateLabel="請求日" quoteDate={quoteDate} subject={subject} addressee={addressee} staffLastName={staffLastName}/>
+      <BillTotalBox taxIncl={total} taxExcl={subTotal} tax={tax} docType="invoice"/>
+      <div style={{display:'flex',justifyContent:'flex-end',marginBottom:8}}>
+        <div style={{flex:'0 0 45%',minWidth:0}}><BillPaymentInfo/></div>
+      </div>
+      <BillSectionTitle>請求明細</BillSectionTitle>
+      <BillDetailTable lines={L} sub={subTotal} tax={tax} total={total}/>
+      {billNote&&<BillNote><div style={{whiteSpace:'pre-wrap'}}>{billNote}</div></BillNote>}
+      <BillFooterName/>
+    </>
+  );
+}
+// 発行済みの請求書の税抜・税（明細の行があれば明細の合計を税抜にする＝発行したときと同じ）
+function invoiceSums(doc){
+  var tot=Math.round(Number(doc.total_amount)||0);
+  var il=doc.snapshot&&Array.isArray(doc.snapshot.invLines)?doc.snapshot.invLines:null;
+  var num=function(v){var n=Number(String(v==null?'':v).replace(/[^\d.\-]/g,''));return isFinite(n)?n:0;};
+  var sub=il&&il.length?il.filter(function(l){return String(l.name||'').trim();}).reduce(function(a,l){return a+Math.round(num(l.qty)*num(l.price));},0):Math.round(tot/1.1);
+  return {sub:sub,tax:tot-sub,total:tot};
+}
+
 function FreePage({editDocData,onEditComplete}){
   const [_ed]=useState(()=>freeStateFromDoc(editDocData)); // 編集で開いたときの元の内容
   const [customer,setCustomer]=useState(_ed?_ed.customer:qfName());
@@ -6710,7 +6737,7 @@ function InvoiceFromDocModal({doc,editInvoice,onClose,onDone}){
   const total=subTotal+tax;
   const upd=(id,k,v)=>setLines(p=>p.map(l=>l.id===id?{...l,[k]:v}:l));
   const mv=(ix,d)=>setLines(p=>{const a=[...p];const j=ix+d;if(j<0||j>=a.length)return p;[a[ix],a[j]]=[a[j],a[ix]];return a;});
-  const pdfLines=lines.filter(l=>String(l.name||'').trim()).map(l=>({item:l.name.trim(),detail:l.detail||'',qty:num(l.qty)+(l.unit||''),unit:'¥'+num(l.price).toLocaleString(),amount:(amt(l)<0?'':'¥')+amt(l).toLocaleString()+(amt(l)<0?'円':''),minus:amt(l)<0}));
+  const pdfLines=lines.filter(l=>String(l.name||'').trim()).map(l=>({item:l.name.trim(),detail:l.detail||'',qty:num(l.qty)+(l.unit||''),unit:num(l.price).toLocaleString()+'円',amount:amt(l).toLocaleString()+'円',minus:amt(l)<0}));
   const inp={width:'100%',padding:'8px 10px',border:'1px solid '+C.border,borderRadius:7,fontSize:13,boxSizing:'border-box',fontFamily:'inherit'};
   const lbl={fontSize:11,fontWeight:700,color:C.textSub,marginBottom:3,display:'block'};
   const issue=async(pdfBlob)=>{
@@ -6736,7 +6763,7 @@ function InvoiceFromDocModal({doc,editInvoice,onClose,onDone}){
   };
   if(showPdf)return(
     <PrintModal pdfName={cust} pdfPid={doc.project_id} docType="invoice" onClose={()=>setShowPdf(false)} onIssue={issue}>
-      <FreePrintContent docTitle="御請求書" dateLabel="請求日" amountLabel="ご請求金額" quoteDate={date} subject={subj} addressee={withHonorific(cust,hon)} lines={pdfLines} subTotal={subTotal} tax={tax} total={total} billNote={note}/>
+      <InvoicePrintContent quoteDate={date} subject={subj} addressee={withHonorific(cust,hon)} lines={pdfLines} subTotal={subTotal} tax={tax} total={total} billNote={note} staffLastName={editInvoice?lastNameOf(doc.created_by_name):''}/>
     </PrintModal>);
   return ReactDOM.createPortal(
     <div style={{position:'fixed',inset:0,background:'rgba(15,42,92,.45)',zIndex:9500,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'30px 12px',overflowY:'auto'}}>
@@ -6870,9 +6897,9 @@ function DocDetailModal({doc, onClose, onSaved, onEdit, onChanged}){
         <FreePrintContent quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'','御中')} lines={doc.items} subTotal={subT} tax={tot-subT} total={tot} billNote={doc.note||''}/>
       </PrintModal>);})()}
     {invMode && <InvoiceFromDocModal doc={doc} editInvoice={invMode==='edit'} onClose={()=>setInvMode(null)} onDone={()=>{if(onChanged)onChanged();}}/>}
-    {showPdfView && doc.doc_type==='invoice' && Array.isArray(doc.items) && (()=>{const tot=Math.round(Number(doc.total_amount)||0);const subT=Math.round(tot/1.1);return(
+    {showPdfView && doc.doc_type==='invoice' && Array.isArray(doc.items) && (()=>{const sm=invoiceSums(doc);return(
       <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} docType="invoice" onClose={()=>setShowPdfView(false)}>
-        <FreePrintContent docTitle="御請求書" dateLabel="請求日" amountLabel="ご請求金額" quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'',(doc.snapshot&&doc.snapshot.honorific!=null)?doc.snapshot.honorific:'御中')} lines={doc.items} subTotal={subT} tax={tot-subT} total={tot} billNote={doc.note||''}/>
+        <InvoicePrintContent quoteDate={doc.date_str||String(doc.created_at||'').slice(0,10)} subject={doc.project_name||''} addressee={withHonorific(doc.customer_name||'',(doc.snapshot&&doc.snapshot.honorific!=null)?doc.snapshot.honorific:'御中')} lines={doc.items} subTotal={sm.sub} tax={sm.tax} total={sm.total} billNote={doc.note||''} staffLastName={lastNameOf(doc.created_by_name)}/>
       </PrintModal>);})()}
     {showPdfView && isLease && (
       <PrintModal pdfName={doc.customer_name} pdfPid={doc.project_id} onClose={()=>setShowPdfView(false)} docType={leaseDocType}>
